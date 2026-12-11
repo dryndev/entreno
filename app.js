@@ -86,6 +86,8 @@ const I = {
   lista: svg('<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>', 'stroke-width="2.4"'),
   asa: '<svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>',
   reloj: svg('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>'),
+  descargar: svg('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'),
+  subir: svg('<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>'),
   copa: svg('<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>'),
   inicio: svg('<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>'),
   historial: svg('<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>'),
@@ -267,6 +269,7 @@ async function sincronizar() {
   if (!CONFIG?.url) { estadoSync = 'local'; return pintarEstado(); }
   if (sincronizando) { otraVez = true; return; }
   if (!navigator.onLine) { estadoSync = 'offline'; return pintarEstado(); }
+  const errorAntes = estadoSync === 'error';
   sincronizando = true; estadoSync = 'sync'; pintarEstado();
   const antes = JSON.stringify(TABLAS.map(t => S[t]));
   try {
@@ -299,6 +302,7 @@ async function sincronizar() {
     sincronizando = false;
     pintarEstado();
     if (JSON.stringify(TABLAS.map(t => S[t])) !== antes) { VERSION_DATOS++; if (!vistaActual.formulario) render(); }
+    else if (errorAntes !== (estadoSync === 'error') && !vistaActual.formulario) render();   // mostrar/quitar el aviso
     if (otraVez) { otraVez = false; programarSync(); }
   }
 }
@@ -335,8 +339,8 @@ const SEMILLA = [
   ['Core', ['Abdominales', 'Rueda abdominal']],
 ];
 /** Crea categorías y ejercicios de ejemplo la primera vez (solo si la hoja está vacía). */
-function sembrar() {
-  if (S.sembrado || vivos('categorias').length || Object.keys(S.categorias).length) { S.sembrado = true; return false; }
+function sembrar(forzar) {
+  if (forzar ? vivos('categorias').length : S.sembrado || vivos('categorias').length || Object.keys(S.categorias).length) { S.sembrado = true; return false; }
   const base = Date.now();
   SEMILLA.forEach(([nombre, ejs], i) => {
     const cat = { id: uid(), nombre, color: i + 1, creado: new Date(base + i).toISOString(), borrado: false };
@@ -570,7 +574,9 @@ function vistaInicio() {
   const html = `
     ${cabecera('Entreno', { derecha: `<a class="icon-btn" href="#/ajustes" aria-label="Ajustes">${I.ajustes}</a>` })}
     <main class="wrap">
-      ${!CONFIG?.url ? `<div class="aviso"><b>Modo local.</b> Los datos solo se guardan en este móvil. <a href="#/ajustes">Conectar con la hoja</a></div>` : ''}
+      ${!CONFIG?.url ? `<div class="aviso"><b>Sin hoja.</b> Los datos se guardan solo en este móvil. <a href="#/ajustes">Copia de seguridad o conectar hoja</a>
+        ${!categorias().length ? `<br><button class="btn peq" type="button" id="sembrar" style="margin-top:10px">Crear ejercicios de ejemplo</button>` : ''}</div>`
+        : estadoSync === 'error' ? `<div class="aviso"><b>No se puede conectar con la hoja.</b> No pasa nada: todo se guarda en este móvil y se subirá cuando vuelva a funcionar. <a href="#/ajustes">Ver ajustes</a></div>` : ''}
       ${sesionAbierta ? `<a class="aviso" style="display:block;border-style:solid;border-color:var(--accent)" href="#/rutina/${sesionAbierta.id}"><b>Tienes «${esc(sesionAbierta.nombre)}» a medias.</b> <span style="color:var(--accent);font-weight:600">Continuar →</span></a>` : ''}
       <a class="btn primario grande ancho" href="#/registrar">${I.mas} Registrar entreno</a>
       ${rutinas().length ? `<h2 class="sec">Empezar rutina <a href="#/ejercicios">Editar</a></h2>
@@ -599,7 +605,7 @@ function vistaInicio() {
         : `<div class="vacio">Aún no has registrado nada.<br>Pulsa «Registrar entreno» para empezar.</div>`}
     </main>
     ${nav('')}`;
-  return { html };
+  return { html, bind() { const b = $('#sembrar'); if (b) b.onclick = () => { sembrar(true); toast('Ejercicios de ejemplo creados'); render(); }; } };
 }
 
 /* ---------- Preferencias y borradores (solo en este dispositivo) ---------- */
@@ -1543,6 +1549,63 @@ function vistaFormEjercicio(x) {
   };
 }
 
+/* ---------- Copias de seguridad (exportar / importar) ---------- */
+function descargar(nombre, texto, tipo) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([texto], { type: tipo }));
+  a.download = nombre;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+/** CSV para Excel en español: separador ; y coma decimal */
+const celdaCSV = v => {
+  const s = typeof v === 'number' ? String(v).replace('.', ',') : String(v ?? '');
+  return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+const aCSV = filas => '﻿' + filas.map(f => f.map(celdaCSV).join(';')).join('\r\n');
+
+const Copia = {
+  completa() {
+    const datos = {};
+    for (const t of TABLAS) datos[t] = Object.values(S[t]);
+    descargar(`entreno-copia-${hoyISO()}.json`, JSON.stringify({ app: 'entreno', formato: 1, exportado: ahora(), datos }, null, 1), 'application/json');
+    guardarLocal('exportado', ahora());
+  },
+  series() {
+    const filas = [['Fecha', 'Categoría', 'Ejercicio', 'Serie', 'Reps', 'Kg', 'Volumen (kg)', 'Nota']];
+    for (const e of entrenos().sort(ordenCron)) {
+      const ej = ejercicio(e.ejercicioId);
+      e.series.forEach((s, i) => filas.push([e.fecha, categoria(ej.categoriaId).nombre, ej.nombre, i + 1, s.r, s.kg || 0, s.r * (s.kg || 0), i ? '' : e.nota || '']));
+    }
+    descargar(`entreno-series-${hoyISO()}.csv`, aCSV(filas), 'text/csv;charset=utf-8');
+    guardarLocal('exportado', ahora());
+  },
+  peso() {
+    descargar(`entreno-peso-${hoyISO()}.csv`, aCSV([['Fecha', 'Kg'], ...pesos().map(p => [p.fecha, p.kg])]), 'text/csv;charset=utf-8');
+  },
+  /** Mezcla una copia con lo que hay: de cada registro gana la versión más reciente. */
+  importar(texto) {
+    let j;
+    try { j = JSON.parse(texto); } catch { throw new Error('El archivo no es una copia válida.'); }
+    if (j?.app !== 'entreno' || !j.datos) throw new Error('El archivo no es una copia de Entreno.');
+    let nuevos = 0, actualizados = 0;
+    for (const t of TABLAS) {
+      for (const r of Array.isArray(j.datos[t]) ? j.datos[t] : []) {
+        if (!r || typeof r.id !== 'string' || typeof r.modificado !== 'string') continue;
+        const cur = S[t][r.id];
+        if (cur && cur.modificado >= r.modificado) continue;
+        cur ? actualizados++ : nuevos++;
+        S[t][r.id] = r;
+        S.pendientes[`${t}:${r.id}`] = r.modificado;   // así también llega a la hoja
+      }
+    }
+    if (nuevos + actualizados) { S.sembrado = true; VERSION_DATOS++; guardarEstado(); programarSync(300); }
+    return { nuevos, actualizados };
+  },
+};
+
 /* ---------- Ajustes ---------- */
 function enlaceConfig(cfg) {
   return `${location.origin}${location.pathname}#config=${btoa(unescape(encodeURIComponent(JSON.stringify(cfg))))}`;
@@ -1570,6 +1633,21 @@ function vistaAjustes() {
         <p class="err" id="err" hidden></p>
         <button class="btn primario ancho" type="submit">Guardar y probar conexión</button>
       </form>
+      ${CONFIG?.url
+        ? `<button class="btn ancho" type="button" id="solo-local" style="margin-top:10px">Usar sin hoja (solo en este móvil)</button>`
+        : `<p class="nota"><b>Ahora mismo la app funciona sin hoja:</b> todo se guarda solo en este móvil. Haz copias de seguridad de vez en cuando.</p>`}
+      <h2 class="sec">Copia de seguridad</h2>
+      <div style="display:grid;gap:10px">
+        <button class="btn ancho" type="button" id="exp-json">${I.descargar} Exportar copia completa</button>
+        <div class="tiles dos" style="gap:10px">
+          <button class="btn" type="button" id="exp-series">${I.descargar} Series (Excel)</button>
+          <button class="btn" type="button" id="exp-peso">${I.descargar} Peso (Excel)</button>
+        </div>
+        <button class="btn ancho" type="button" id="imp-json">${I.subir} Importar copia</button>
+        <input type="file" id="imp-archivo" accept=".json,application/json" hidden>
+        <p class="nota" style="padding:0">La copia completa se puede volver a importar aquí o en otro móvil (no se borra nada: de cada registro se queda la versión más reciente). Los archivos de Excel son para mirar los datos.
+          ${leerLocal('exportado', null) ? `<br>Última exportación: <b>${esc(hace(leerLocal('exportado', null)))}</b>.` : ''}</p>
+      </div>
       <h2 class="sec">Estado</h2>
       <div class="card pad" style="display:grid;gap:4px;font-size:15px">
         <div>Última sincronización: <b>${esc(hace(S.ultimaSync))}</b></div>
@@ -1596,7 +1674,9 @@ function vistaAjustes() {
         const previo = CONFIG;
         CONFIG = { url, clave };
         try { await api({ accion: 'ping' }); } catch (e) {
-          CONFIG = previo; err.textContent = 'No se pudo conectar: ' + e.message; err.hidden = false; return;
+          CONFIG = previo;
+          err.textContent = `No se pudo conectar: ${e.message}. Mientras tanto puedes seguir usando la app: todo se guarda en este móvil.`;
+          err.hidden = false; return;
         }
         await DB.set('config', CONFIG);
         toast('Conectado con la hoja');
@@ -1614,6 +1694,26 @@ function vistaAjustes() {
       $('#flotante').onchange = ev => {
         guardarLocal('flotante', ev.target.checked);
         toast(ev.target.checked ? 'Ventana flotante activada' : 'Ventana flotante desactivada');
+      };
+      const sl = $('#solo-local');
+      if (sl) sl.onclick = async () => {
+        if (!confirm('¿Dejar de usar la hoja? Los datos que ya tienes se quedan en este móvil. Puedes volver a conectarla cuando quieras y lo nuevo se subirá.')) return;
+        CONFIG = null; await DB.set('config', null);
+        estadoSync = 'local'; toast('Usando solo este móvil'); render();
+      };
+      $('#exp-json').onclick = () => { Copia.completa(); toast('Copia exportada'); };
+      $('#exp-series').onclick = () => { Copia.series(); toast('Series exportadas'); };
+      $('#exp-peso').onclick = () => (pesos().length ? (Copia.peso(), toast('Peso exportado')) : toast('No hay pesos registrados'));
+      $('#imp-json').onclick = () => $('#imp-archivo').click();
+      $('#imp-archivo').onchange = async ev => {
+        const file = ev.target.files[0];
+        ev.target.value = '';
+        if (!file) return;
+        try {
+          const { nuevos, actualizados } = Copia.importar(await file.text());
+          toast(nuevos + actualizados ? `Importado: ${nuevos} nuevos, ${actualizados} actualizados` : 'Ya tenías todos esos datos');
+          render();
+        } catch (e) { toast(e.message); }
       };
       $('#sync-ya').onclick = async () => { await sincronizar(); render(); toast(estadoSync === 'error' ? 'Error: ' + ultimoError : 'Sincronizado'); };
       $('#compartir').onclick = async () => {
