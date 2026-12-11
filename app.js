@@ -1649,8 +1649,9 @@ async function iniciar() {
     history.replaceState(null, '', location.pathname + '#/');
   }
 
-  // Sin hoja conectada, se siembra al momento; con hoja, tras la primera sincronización
-  if (!CONFIG?.url) sembrar();
+  // Los ejemplos se crean tras la primera sincronización (solo si la hoja está vacía), para no
+  // duplicarlos si se usa en varios dispositivos. Solo sin ninguna hoja prevista se crean al momento.
+  if (!CONFIG?.url && !URL_POR_DEFECTO) sembrar();
 
   navigator.storage?.persist?.().catch(() => {});
   registrarSW();
