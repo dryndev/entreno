@@ -84,7 +84,7 @@ const I = {
   der: svg('<path d="M9 18l6-6-6-6"/>'),
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 'stroke-width="2.6"'),
   lista: svg('<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>', 'stroke-width="2.4"'),
-  arriba: svg('<path d="M18 15l-6-6-6 6"/>'),
+  asa: '<svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>',
   reloj: svg('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>'),
   copa: svg('<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>'),
   inicio: svg('<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>'),
@@ -1058,10 +1058,10 @@ function vistaFormRutina(rut) {
     bind() {
       const f = $('#f');
       function pintar() {
-        $('#sel').innerHTML = sel.length ? sel.map((id, i) => `<div class="fila" style="--cat:${colorEj(id)}">
+        $('#sel').innerHTML = sel.length ? sel.map((id, i) => `<div class="fila" data-id="${id}" style="--cat:${colorEj(id)}">
+          <button class="asa" type="button" data-asa aria-label="Mover ${esc(ejercicio(id).nombre)}: arrastra, o usa las flechas arriba y abajo">${I.asa}</button>
           <span class="num" style="color:var(--muted);font-weight:700;width:18px">${i + 1}</span><i class="punto"></i>
           <div class="cuerpo"><div class="tit">${esc(ejercicio(id).nombre)}</div></div>
-          <button class="icon-btn" type="button" data-sube="${i}" aria-label="Subir" ${i === 0 ? 'disabled style="opacity:.25"' : ''}>${I.arriba}</button>
           <button class="icon-btn" type="button" data-quita="${i}" aria-label="Quitar">${I.x}</button></div>`).join('')
           : '<div class="vacio" style="padding:16px">Añade ejercicios desde abajo.</div>';
         $('#disp').innerHTML = categorias().map(c => {
@@ -1074,10 +1074,48 @@ function vistaFormRutina(rut) {
         if (!b) return;
         if (b.dataset.anade) sel.push(b.dataset.anade);
         else if (b.dataset.quita) sel.splice(+b.dataset.quita, 1);
-        else if (b.dataset.sube) { const i = +b.dataset.sube; [sel[i - 1], sel[i]] = [sel[i], sel[i - 1]]; }
         else return;
         pintar();
       };
+
+      // Arrastrar por el asa para reordenar (ratón y dedo). La captura va en la lista,
+      // que no se mueve, así no se pierde al recolocar la fila.
+      const lista = $('#sel');
+      let arrastrada = null;
+      lista.addEventListener('pointerdown', ev => {
+        const asa = ev.target.closest('[data-asa]');
+        if (!asa) return;
+        ev.preventDefault();
+        arrastrada = asa.closest('.fila');
+        arrastrada.classList.add('arrastrando');
+        lista.setPointerCapture(ev.pointerId);
+      });
+      lista.addEventListener('pointermove', ev => {
+        if (!arrastrada) return;
+        const y = ev.clientY, antes = arrastrada.previousElementSibling, despues = arrastrada.nextElementSibling;
+        const mitad = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+        if (antes && y < mitad(antes)) lista.insertBefore(arrastrada, antes);
+        else if (despues && y > mitad(despues)) lista.insertBefore(despues, arrastrada);
+      });
+      const soltar = () => {
+        if (!arrastrada) return;
+        arrastrada = null;
+        sel = $$('.fila', lista).map(r => r.dataset.id);
+        pintar();
+      };
+      lista.addEventListener('pointerup', soltar);
+      lista.addEventListener('pointercancel', soltar);
+      // Teclado: flechas sobre el asa
+      lista.addEventListener('keydown', ev => {
+        const asa = ev.target.closest('[data-asa]');
+        if (!asa || !['ArrowUp', 'ArrowDown'].includes(ev.key)) return;
+        ev.preventDefault();
+        const i = sel.indexOf(asa.closest('.fila').dataset.id), j = i + (ev.key === 'ArrowUp' ? -1 : 1);
+        if (j < 0 || j >= sel.length) return;
+        [sel[i], sel[j]] = [sel[j], sel[i]];
+        pintar();
+        $$('[data-asa]', lista)[j].focus();
+      });
       f.onsubmit = ev => {
         ev.preventDefault();
         const nombre = f.nombre.value.trim();

@@ -167,6 +167,15 @@ input:focus, select:focus { border-color: var(--accent); }
 .ejer { display: grid; gap: 10px; }
 .ejer h3 { margin: 0; font-size: 17px; display: flex; align-items: center; gap: 8px; }
 
+/* Reordenar arrastrando */
+.asa {
+  display: grid; place-items: center; width: 44px; height: 52px; margin: -12px -4px -12px -14px; flex: none;
+  border: 0; background: transparent; color: var(--muted); cursor: grab; touch-action: none; border-radius: 10px;
+}
+.asa:focus-visible { outline: 2px solid var(--accent); }
+.fila.arrastrando { position: relative; z-index: 2; background: var(--card); box-shadow: 0 6px 20px rgba(0,0,0,.25); border-radius: 12px; }
+.fila.arrastrando .asa { cursor: grabbing; color: var(--accent); }
+
 .interruptor { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
 .interruptor input { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--accent); flex: none; }
 .interruptor small { color: var(--muted); font-size: 13px; }
