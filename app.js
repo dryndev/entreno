@@ -33,6 +33,12 @@ function aNum(txt) {
   return Math.round(parseFloat(t) * 100) / 100;
 }
 const aInputNum = n => (n ? String(n).replace('.', ',') : '');
+/** Como aNum pero admite negativos ("-5", "−2,5") */
+function aNumSigno(txt) {
+  const t = String(txt ?? '').trim().replace(/^[−–]/, '-');
+  if (t.startsWith('-')) { const n = aNum(t.slice(1)); return n == null ? null : -n; }
+  return aNum(t);
+}
 
 /* ---------- Fechas (siempre 'AAAA-MM-DD' en hora local) ---------- */
 const pad = n => String(n).padStart(2, '0');
@@ -86,6 +92,7 @@ const I = {
   lista: svg('<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>', 'stroke-width="2.4"'),
   asa: '<svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>',
   reloj: svg('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>'),
+  persona: svg('<circle cx="12" cy="7" r="3.5"/><path d="M5 21v-1.5A5.5 5.5 0 0 1 10.5 14h3a5.5 5.5 0 0 1 5.5 5.5V21"/>'),
   descargar: svg('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'),
   subir: svg('<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>'),
   copa: svg('<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>'),
@@ -133,7 +140,7 @@ const DB = (() => {
 const TABLAS = ['categorias', 'ejercicios', 'entrenos', 'pesos', 'rutinas'];
 const ESQUEMA = {
   categorias: { json: [], num: ['color', 'descanso'] },     // descanso en segundos (0 = el general)
-  ejercicios: { json: [], num: ['descanso'] },             // 0 = el de su categoría
+  ejercicios: { json: [], num: ['descanso', 'corporal'] }, // descanso 0 = el de su categoría · corporal 1 = suma el peso corporal
   entrenos: { json: ['series'], num: [] },
   pesos: { json: [], num: ['kg'] },
   rutinas: { json: ['ejercicios'], num: [] },
@@ -203,10 +210,28 @@ const pendiente = (tabla, id) => !!S.pendientes[`${tabla}:${id}`];
 const NOMBRE_METRICA = { pesoMax: 'Peso máximo', rm: '1RM estimado', vol: 'Volumen', repsMax: 'Repeticiones' };
 const FMT_METRICA = { pesoMax: fmtKg, rm: fmtKg, vol: fmtVol, repsMax: n => `${fmtN(n)} reps` };
 
+/** Peso corporal registrado más cerca de una fecha (el mismo día si lo hay): { kg, fecha } o null */
+let cachePC = { v: -1 };
+function pesoCorporalEn(fecha) {
+  if (cachePC.v !== VERSION_DATOS) cachePC = { v: VERSION_DATOS, lista: pesos(), memo: {} };
+  if (fecha in cachePC.memo) return cachePC.memo[fecha];
+  const t = deISO(fecha).getTime();
+  let mejor = null, dist = Infinity;
+  for (const p of cachePC.lista) {
+    const d = Math.abs(deISO(p.fecha).getTime() - t);
+    if (d < dist || (d === dist && p.fecha < fecha)) { mejor = p; dist = d; }   // empate: el de antes
+  }
+  return (cachePC.memo[fecha] = mejor && { kg: mejor.kg, fecha: mejor.fecha });
+}
+/** Kilos totales de una serie: los escritos (extra, pueden ser negativos) + el peso corporal si está marcado */
+const cargaDe = (s, fecha) => (s.kg || 0) + (s.c ? pesoCorporalEn(fecha)?.kg || 0 : 0);
+/** Texto del peso de una serie: "22,5", "PC", "PC + 5", "PC − 10" */
+const textoKg = s => (!s.c ? fmtN(s.kg) : !s.kg ? 'PC' : `PC ${s.kg > 0 ? '+' : '−'} ${fmtN(Math.abs(s.kg))}`);
+
 function metricas(e) {
   let reps = 0, vol = 0, pesoMax = 0, rm = 0, repsMax = 0;
   for (const s of e.series) {
-    const r = s.r || 0, kg = s.kg || 0;
+    const r = s.r || 0, kg = Math.max(0, cargaDe(s, e.fecha));
     reps += r; vol += r * kg;
     if (kg > pesoMax) pesoMax = kg;
     if (r > repsMax) repsMax = r;
@@ -245,10 +270,12 @@ const badgesPR = id => (records().prs[id] || []).map(p => prBadge(NOMBRE_METRICA
 function resumenSeries(e) {
   const s = e.series;
   if (!s.length) return '';
-  const iguales = s.every(x => x.r === s[0].r && x.kg === s[0].kg);
-  if (iguales) return `${s.length} × ${s[0].r}${s[0].kg ? ` · ${fmtKg(s[0].kg)}` : ' reps'}`;
-  const conPeso = s.some(x => x.kg);
-  return s.map(x => (conPeso ? `${x.r}×${fmtN(x.kg)}` : `${x.r}`)).join(' · ') + (conPeso ? ' kg' : ' reps');
+  const iguales = s.every(x => x.r === s[0].r && x.kg === s[0].kg && !!x.c === !!s[0].c);
+  const pc = s.some(x => x.c) && pesoCorporalEn(e.fecha);
+  const total = pc && iguales ? ` (${fmtKg(cargaDe(s[0], e.fecha))})` : '';
+  if (iguales) return `${s.length} × ${s[0].r}${s[0].kg || s[0].c ? ` · ${textoKg(s[0])} kg${total}` : ' reps'}`;
+  const conPeso = s.some(x => x.kg || x.c);
+  return s.map(x => (conPeso ? `${x.r}×${textoKg(x)}` : `${x.r}`)).join(' · ') + (conPeso ? ' kg' : ' reps');
 }
 
 /* ---------- Sincronización ---------- */
@@ -777,18 +804,28 @@ const Descanso = {
 
 /* ---------- Editor de series (registro y rutinas) ---------- */
 /**
- * est = { series: [{r, kg, hecha}], previas: [{r, kg}] }  (previas = última vez, se muestran como pista)
+ * est = { series: [{r, kg, c, hecha}], previas: [{r, kg, c}], corporal(), fecha() }
+ *   previas = última vez, se muestran como pista
+ *   corporal() = el ejercicio suma el peso corporal: cada serie tiene la casilla «PC» (c), marcada por defecto,
+ *   y entonces kg son los kilos extra (pueden ser negativos, p. ej. máquina con ayuda)
  * Al marcar ✓ una serie vacía se rellena con la pista y empieza el descanso.
  */
+const conPC = s => s.c ?? true;   // en ejercicios con peso corporal, la casilla viene marcada salvo que se quite
 function editorSeries(el, est, alCambiar = () => {}) {
   const pista = i => est.previas?.[i] || est.previas?.at(-1) || null;
   function pintar() {
-    el.innerHTML = `<div class="card series"><div class="serie-cab"><span>#</span><span>Reps</span><span></span><span>Kg</span><span>Hecha</span><span></span></div>
-      ${est.series.map((s, i) => { const p = pista(i); return `<div class="serie ${s.hecha ? 'hecha' : ''}">
+    const corp = !!est.corporal?.();
+    const pc = corp ? pesoCorporalEn(est.fecha?.() || hoyISO()) : null;
+    const infoPC = !corp ? '' : pc
+      ? `<p class="nota pc-info">${I.persona} Peso corporal: <b>${fmtKg(pc.kg)}</b> ${pc.fecha === (est.fecha?.() || hoyISO()) ? 'de ese día' : `(del ${fechaCorta(pc.fecha)}, el más cercano)`}. Con <b>PC</b> marcado, los kg son extra (en negativo si es con ayuda).</p>`
+      : `<p class="nota pc-info">${I.persona} No tienes ningún peso registrado: <a href="#/peso">apúntalo en «Peso»</a> para sumarlo. Con <b>PC</b> marcado, los kg son extra.</p>`;
+    el.innerHTML = `${infoPC}<div class="card series ${corp ? 'corp' : ''}"><div class="serie-cab"><span>#</span><span>Reps</span><span></span>${corp ? '<span>PC</span>' : ''}<span>${corp ? 'Kg extra' : 'Kg'}</span><span>Hecha</span><span></span></div>
+      ${est.series.map((s, i) => { const p = pista(i); const c = corp && conPC(s); return `<div class="serie ${s.hecha ? 'hecha' : ''}">
         <span class="num">${i + 1}</span>
         <input data-r="${i}" inputmode="numeric" placeholder="${p ? p.r : '10'}" value="${s.r ?? ''}" aria-label="Repeticiones serie ${i + 1}">
         <span class="x">×</span>
-        <input data-kg="${i}" inputmode="decimal" placeholder="${p && p.kg ? aInputNum(p.kg) : '—'}" value="${aInputNum(s.kg)}" aria-label="Kilos serie ${i + 1}">
+        ${corp ? `<button type="button" class="pc" data-pc="${i}" aria-pressed="${c}" aria-label="Sumar peso corporal en la serie ${i + 1}">PC</button>` : ''}
+        <input data-kg="${i}" inputmode="decimal" placeholder="${c ? (p && p.kg ? aInputNum(p.kg) : '+0') : p && p.kg ? aInputNum(p.kg) : '—'}" value="${aInputNum(s.kg)}" aria-label="${c ? 'Kilos extra' : 'Kilos'} serie ${i + 1}">
         <button type="button" class="check" data-hecha="${i}" aria-pressed="${!!s.hecha}" aria-label="Serie ${i + 1} hecha: empezar descanso">${I.check}</button>
         <button class="icon-btn" type="button" data-quitar="${i}" aria-label="Quitar serie ${i + 1}" ${est.series.length < 2 ? 'disabled style="opacity:.25"' : ''}>${I.x}</button></div>`; }).join('')}</div>
       <div class="contador">
@@ -810,11 +847,15 @@ function editorSeries(el, est, alCambiar = () => {}) {
       s.hecha = !s.hecha;
       if (s.hecha) {
         if (!String(s.r ?? '').trim() && p) s.r = p.r;
-        if (!String(s.kg ?? '').trim() && p && p.kg) s.kg = p.kg;
+        if (!String(s.kg ?? '').trim() && p) {
+          if (p.kg) s.kg = p.kg;
+          if (s.c === undefined && p.c !== undefined) s.c = p.c;   // misma casilla PC que la última vez
+        }
         Descanso.empezar(est.descanso?.());
       }
-    } else if (b.dataset.quitar && est.series.length > 1) est.series.splice(+b.dataset.quitar, 1);
-    else if ('mas' in b.dataset) { const u = est.series.at(-1); est.series.push({ r: u?.r ?? '', kg: u?.kg ?? '', hecha: false }); }
+    } else if (b.dataset.pc) { const s = est.series[+b.dataset.pc]; s.c = !conPC(s); }
+    else if (b.dataset.quitar && est.series.length > 1) est.series.splice(+b.dataset.quitar, 1);
+    else if ('mas' in b.dataset) { const u = est.series.at(-1); est.series.push({ r: u?.r ?? '', kg: u?.kg ?? '', c: u?.c, hecha: false }); }
     else if ('menos' in b.dataset && est.series.length > 1) est.series.pop();
     else return;
     pintar(); alCambiar();
@@ -822,8 +863,9 @@ function editorSeries(el, est, alCambiar = () => {}) {
   pintar();
 }
 
-/** Valida y convierte las series. soloUsadas: solo las marcadas ✓ o con reps escritas. */
-function limpiarSeries(series, soloUsadas) {
+/** Valida y convierte las series. soloUsadas: solo las marcadas ✓ o con reps escritas.
+ *  corporal: el ejercicio suma el peso corporal (se guarda c: true/false en cada serie). */
+function limpiarSeries(series, soloUsadas, corporal) {
   const out = [];
   for (const s of series) {
     const rTxt = String(s.r ?? '').trim(), kTxt = String(s.kg ?? '').trim();
@@ -831,9 +873,13 @@ function limpiarSeries(series, soloUsadas) {
     if (!rTxt && !kTxt) continue;
     const r = parseInt(rTxt, 10);
     if (!(r > 0) || !/^\d+$/.test(rTxt)) return { error: 'Las repeticiones deben ser un número entero (p. ej. 10).' };
-    const kg = kTxt ? aNum(kTxt) : 0;
-    if (kg == null) return { error: 'Revisa el peso de las series (p. ej. 22,5).' };
-    out.push({ r, kg });
+    const c = !!corporal && conPC(s);
+    const kg = kTxt ? (c ? aNumSigno(kTxt) : aNum(kTxt)) : 0;
+    if (kg == null) {
+      return { error: !c && /^\s*[-−–]/.test(kTxt) ? 'Los kilos negativos solo valen con «PC» marcado (peso corporal con ayuda).'
+        : 'Revisa el peso de las series (p. ej. 22,5).' };
+    }
+    out.push(corporal ? { r, kg, c } : { r, kg });
   }
   return { series: out };
 }
@@ -848,9 +894,11 @@ function vistaRegistrar(e) {
   let ejSel = e?.ejercicioId || borrador?.ejSel || '';
   let catFiltro = ejSel ? ejercicio(ejSel).categoriaId : (borrador?.catFiltro ?? registroCat);
   const est = {
-    series: e ? e.series.map(s => ({ r: s.r, kg: s.kg, hecha: false })) : borrador?.series || [{ r: '', kg: '', hecha: false }],
+    series: e ? e.series.map(s => ({ r: s.r, kg: s.kg, c: s.c, hecha: false })) : borrador?.series || [{ r: '', kg: '', hecha: false }],
     previas: null,
     descanso: () => (ejSel ? descansoDe(ejSel) : undefined),
+    corporal: () => !!(ejSel && ejercicio(ejSel).corporal),
+    fecha: () => $('#f')?.fecha.value || hoyISO(),
   };
   let tocado = !!e || !!borrador;
   const rutinasHtml = !e && rutinas().length ? `<div class="campo"><span>O empieza una rutina</span><div class="chips">${rutinas().map(r => `<a class="chip" href="#/rutina/${r.id}">${I.lista}${esc(r.nombre)}</a>`).join('')}</div></div>` : '';
@@ -875,7 +923,7 @@ function vistaRegistrar(e) {
         </fieldset>
         <fieldset><legend>Series <span id="desc-info" style="font-weight:500;color:var(--muted)"></span></legend>
           <div id="editor"></div>
-          <p class="nota">Pon reps y kg en la primera serie y pulsa + para repetirla. Toca ✓ al acabar cada serie para empezar el descanso. Peso vacío = tu propio peso.</p>
+          <p class="nota">Pon reps y kg en la primera serie y pulsa + para repetirla. Toca ✓ al acabar cada serie para empezar el descanso.</p>
         </fieldset>
         <label class="campo"><span>Nota (opcional)</span><input name="nota" maxlength="200" value="${esc(e?.nota || borrador?.nota || '')}" placeholder="Sensaciones, técnica…"></label>
         <p class="err" id="err" hidden></p>
@@ -919,11 +967,11 @@ function vistaRegistrar(e) {
         ejSel = b.dataset.ej;
         pintarCats();
         const prev = pintarUltima();
-        if (prev && !tocado) est.series = prev.series.map(s => ({ r: s.r, kg: s.kg, hecha: false }));
+        if (prev && !tocado) est.series = prev.series.map(s => ({ r: s.r, kg: s.kg, c: s.c, hecha: false }));
         pintarEditor();
         if (!e) guardarLocal('borrador', { fecha: f.fecha.value, ejSel, catFiltro, series: est.series, nota: f.nota.value });
       };
-      f.fecha.onchange = guardarBorrador;
+      f.fecha.onchange = () => { guardarBorrador(); pintarEditor(); };
       f.nota.oninput = guardarBorrador;
       $('#nuevo-ej').onclick = () => { $('#form-ej').hidden = !$('#form-ej').hidden; $('#ne-nombre').focus(); };
       $('#ne-crear').onclick = () => {
@@ -951,7 +999,7 @@ function vistaRegistrar(e) {
         const fecha = f.fecha.value;
         if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return fallo('Elige una fecha.');
         if (!ejSel) return fallo('Elige un ejercicio.');
-        const res = limpiarSeries(est.series, false);
+        const res = limpiarSeries(est.series, false, est.corporal());
         if (res.error) return fallo(res.error);
         if (!res.series.length) return fallo('Añade al menos una serie con repeticiones.');
         const reg = { id: e?.id || uid(), ejercicioId: ejSel, fecha, series: res.series, nota: f.nota.value.trim(), creado: e?.creado || ahora(), borrado: false };
@@ -975,7 +1023,7 @@ function nuevaSesion(rut) {
     items: rut.ejercicios.filter(id => S.ejercicios[id] && !S.ejercicios[id].borrado).map(id => {
       const prev = ultimoDe(id);
       const n = prev ? prev.series.length : 3;
-      return { ejercicioId: id, series: Array.from({ length: n }, () => ({ r: '', kg: '', hecha: false })) };
+      return { ejercicioId: id, series: Array.from({ length: n }, (_, i) => ({ r: '', kg: '', c: prev?.series[i]?.c, hecha: false })) };
     }),
   };
 }
@@ -1009,9 +1057,12 @@ function vistaSesion(rut) {
       const f = $('#f');
       ses.items.forEach((it, i) => {
         const prev = ultimoDe(it.ejercicioId);
-        editorSeries($(`[data-editor="${i}"]`), Object.assign(it, { previas: prev ? prev.series : null, descanso: () => descansoDe(it.ejercicioId) }), guardar);
+        editorSeries($(`[data-editor="${i}"]`), Object.assign(it, {
+          previas: prev ? prev.series : null, descanso: () => descansoDe(it.ejercicioId),
+          corporal: () => !!ejercicio(it.ejercicioId).corporal, fecha: () => ses.fecha,
+        }), guardar);
       });
-      f.fecha.onchange = () => { ses.fecha = f.fecha.value; guardar(); };
+      f.fecha.onchange = () => { ses.fecha = f.fecha.value; guardar(); render(); };
       $('#descartar').onclick = () => {
         if (!confirm('¿Descartar lo apuntado en esta sesión?')) return;
         guardarLocal('sesion', null); Descanso.parar(); location.replace('#/');
@@ -1023,7 +1074,7 @@ function vistaSesion(rut) {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(ses.fecha)) return fallo('Elige una fecha.');
         const regs = [];
         for (const it of ses.items) {
-          const res = limpiarSeries(it.series, true);
+          const res = limpiarSeries(it.series, true, !!ejercicio(it.ejercicioId).corporal);
           if (res.error) return fallo(`${ejercicio(it.ejercicioId).nombre}: ${res.error}`);
           if (res.series.length) regs.push({ ejercicioId: it.ejercicioId, series: res.series });
         }
@@ -1513,6 +1564,8 @@ function vistaFormEjercicio(x) {
       <fieldset><legend>Descanso entre series</legend>
         ${selectorDescanso(x?.descanso || 0, 'Como su categoría')}
         <p class="nota" id="desc-hereda"></p></fieldset>
+      <label class="interruptor"><input type="checkbox" name="corporal" ${x?.corporal ? 'checked' : ''}>
+        <span><b>Añadir peso corporal</b><br><small>Para dominadas, fondos… Cada serie tendrá la casilla «PC» (marcada por defecto) que suma tu peso de ese día, o el más cercano. Los kg que escribas serán extra, y en negativo si usas máquina con ayuda.</small></span></label>
       <p class="err" id="err" hidden></p>
       <button class="btn primario ancho" type="submit" ${cats.length ? '' : 'disabled'}>${x ? 'Guardar' : 'Crear ejercicio'}</button>
       ${x ? '<button class="btn peligro ancho" type="button" id="borrar">Borrar ejercicio</button>' : ''}
@@ -1534,7 +1587,7 @@ function vistaFormEjercicio(x) {
         ev.preventDefault();
         const nombre = f.nombre.value.trim();
         if (!nombre) { $('#err').textContent = 'Ponle un nombre.'; $('#err').hidden = false; return; }
-        marcar('ejercicios', { id: x?.id || uid(), nombre, categoriaId: f.cat.value, descanso, creado: x?.creado || ahora(), borrado: false });
+        marcar('ejercicios', { id: x?.id || uid(), nombre, categoriaId: f.cat.value, descanso, corporal: f.corporal.checked ? 1 : 0, creado: x?.creado || ahora(), borrado: false });
         toast(x ? 'Ejercicio guardado' : 'Ejercicio creado');
         location.replace('#/ejercicios');
       };
@@ -1574,10 +1627,13 @@ const Copia = {
     guardarLocal('exportado', ahora());
   },
   series() {
-    const filas = [['Fecha', 'Categoría', 'Ejercicio', 'Serie', 'Reps', 'Kg', 'Volumen (kg)', 'Nota']];
+    const filas = [['Fecha', 'Categoría', 'Ejercicio', 'Serie', 'Reps', 'Kg (total)', 'Peso corporal', 'Kg extra', 'Volumen (kg)', 'Nota']];
     for (const e of entrenos().sort(ordenCron)) {
       const ej = ejercicio(e.ejercicioId);
-      e.series.forEach((s, i) => filas.push([e.fecha, categoria(ej.categoriaId).nombre, ej.nombre, i + 1, s.r, s.kg || 0, s.r * (s.kg || 0), i ? '' : e.nota || '']));
+      e.series.forEach((s, i) => {
+        const kg = Math.max(0, cargaDe(s, e.fecha)), pc = s.c ? pesoCorporalEn(e.fecha)?.kg ?? '' : '';
+        filas.push([e.fecha, categoria(ej.categoriaId).nombre, ej.nombre, i + 1, s.r, kg, pc, s.c ? s.kg || 0 : '', s.r * kg, i ? '' : e.nota || '']);
+      });
     }
     descargar(`entreno-series-${hoyISO()}.csv`, aCSV(filas), 'text/csv;charset=utf-8');
     guardarLocal('exportado', ahora());
