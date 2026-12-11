@@ -130,8 +130,8 @@ const DB = (() => {
 /* ---------- Estado y esquema de la hoja ---------- */
 const TABLAS = ['categorias', 'ejercicios', 'entrenos', 'pesos', 'rutinas'];
 const ESQUEMA = {
-  categorias: { json: [], num: ['color'] },
-  ejercicios: { json: [], num: [] },
+  categorias: { json: [], num: ['color', 'descanso'] },     // descanso en segundos (0 = el general)
+  ejercicios: { json: [], num: ['descanso'] },             // 0 = el de su categoría
   entrenos: { json: ['series'], num: [] },
   pesos: { json: [], num: ['kg'] },
   rutinas: { json: ['ejercicios'], num: [] },
@@ -159,7 +159,7 @@ function deHoja(tabla, r) {
 function aHoja(tabla, r) {
   const o = { ...r, borrado: r.borrado ? '1' : '' };
   for (const k of ESQUEMA[tabla].json) o[k] = JSON.stringify(r[k]);
-  for (const k of ESQUEMA[tabla].num) o[k] = String(r[k]);
+  for (const k of ESQUEMA[tabla].num) o[k] = r[k] ? String(r[k]) : '';
   return o;
 }
 
@@ -172,6 +172,22 @@ const ejercicios = catId => vivos('ejercicios').filter(e => catId === undefined 
 const ejercicio = id => S.ejercicios[id] || { id, nombre: '(ejercicio borrado)', categoriaId: '' };
 const colorCat = c => (c && c.color ? `var(--c${c.color})` : 'var(--muted)');
 const colorEj = id => colorCat(categoria(ejercicio(id).categoriaId));
+/** Segundos de descanso de un ejercicio: el suyo, si no el de su categoría, si no el general */
+const descansoDe = id => ejercicio(id).descanso || categoria(ejercicio(id).categoriaId).descanso || leerLocal('descanso', 90) || 90;
+const fmtSeg = s => (s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${pad(s % 60)}`);
+const OPCIONES_DESCANSO = [30, 45, 60, 75, 90, 120, 150, 180, 240, 300];
+/** Chips para elegir descanso; 0 = heredar (etiqueta indica de dónde) */
+const selectorDescanso = (valor, heredado) => `<div class="chips" id="sel-descanso">
+  <button type="button" class="chip ${!valor ? 'on' : ''}" data-desc="0">${esc(heredado)}</button>
+  ${OPCIONES_DESCANSO.map(s => `<button type="button" class="chip ${valor === s ? 'on' : ''}" data-desc="${s}">${fmtSeg(s)}</button>`).join('')}</div>`;
+function bindSelectorDescanso(alCambiar) {
+  $('#sel-descanso').onclick = ev => {
+    const b = ev.target.closest('[data-desc]');
+    if (!b) return;
+    $$('#sel-descanso .chip').forEach(c => c.classList.toggle('on', c === b));
+    alCambiar(+b.dataset.desc);
+  };
+}
 /** Entrenos visibles (ni borrados ni de ejercicios borrados) */
 const entrenos = () => vivos('entrenos').filter(e => S.ejercicios[e.ejercicioId] && !S.ejercicios[e.ejercicioId].borrado);
 const ordenCron = (a, b) => a.fecha.localeCompare(b.fecha) || a.creado.localeCompare(b.creado);
@@ -789,7 +805,7 @@ function editorSeries(el, est, alCambiar = () => {}) {
       if (s.hecha) {
         if (!String(s.r ?? '').trim() && p) s.r = p.r;
         if (!String(s.kg ?? '').trim() && p && p.kg) s.kg = p.kg;
-        Descanso.empezar();
+        Descanso.empezar(est.descanso?.());
       }
     } else if (b.dataset.quitar && est.series.length > 1) est.series.splice(+b.dataset.quitar, 1);
     else if ('mas' in b.dataset) { const u = est.series.at(-1); est.series.push({ r: u?.r ?? '', kg: u?.kg ?? '', hecha: false }); }
@@ -828,6 +844,7 @@ function vistaRegistrar(e) {
   const est = {
     series: e ? e.series.map(s => ({ r: s.r, kg: s.kg, hecha: false })) : borrador?.series || [{ r: '', kg: '', hecha: false }],
     previas: null,
+    descanso: () => (ejSel ? descansoDe(ejSel) : undefined),
   };
   let tocado = !!e || !!borrador;
   const rutinasHtml = !e && rutinas().length ? `<div class="campo"><span>O empieza una rutina</span><div class="chips">${rutinas().map(r => `<a class="chip" href="#/rutina/${r.id}">${I.lista}${esc(r.nombre)}</a>`).join('')}</div></div>` : '';
@@ -850,7 +867,7 @@ function vistaRegistrar(e) {
           </div>
           <div class="ultima" id="ultima" hidden></div>
         </fieldset>
-        <fieldset><legend>Series</legend>
+        <fieldset><legend>Series <span id="desc-info" style="font-weight:500;color:var(--muted)"></span></legend>
           <div id="editor"></div>
           <p class="nota">Pon reps y kg en la primera serie y pulsa + para repetirla. Toca ✓ al acabar cada serie para empezar el descanso. Peso vacío = tu propio peso.</p>
         </fieldset>
@@ -882,6 +899,7 @@ function vistaRegistrar(e) {
       }
       function pintarUltima() {
         const prev = ejSel ? ultimoDe(ejSel, e?.id) : null;
+        $('#desc-info').textContent = ejSel ? `· descanso ${fmtSeg(descansoDe(ejSel))}` : '';
         $('#ultima').hidden = !prev;
         if (prev) $('#ultima').innerHTML = `Última vez (${haceDias(prev.fecha)}): <b>${esc(resumenSeries(prev))}</b>`;
         est.previas = prev ? prev.series : null;
@@ -969,7 +987,7 @@ function vistaSesion(rut) {
         ${ses.items.map((it, i) => {
           const prev = ultimoDe(it.ejercicioId);
           return `<section class="card pad ejer" style="--cat:${colorEj(it.ejercicioId)}">
-            <h3><i class="punto"></i>${esc(ejercicio(it.ejercicioId).nombre)}</h3>
+            <h3><i class="punto"></i>${esc(ejercicio(it.ejercicioId).nombre)}<span style="margin-left:auto;font-size:13px;font-weight:500;color:var(--muted)">${I.reloj.replace('class="ico"', 'width="14" height="14" style="vertical-align:-2px"')} ${fmtSeg(descansoDe(it.ejercicioId))}</span></h3>
             ${prev ? `<p class="nota" style="padding:0">Última vez (${haceDias(prev.fecha)}): <b>${esc(resumenSeries(prev))}</b></p>` : '<p class="nota" style="padding:0">Primera vez con este ejercicio</p>'}
             <div data-editor="${i}"></div></section>`;
         }).join('') || '<div class="vacio">Esta rutina no tiene ejercicios. Edítala desde «Ejercicios».</div>'}
@@ -985,7 +1003,7 @@ function vistaSesion(rut) {
       const f = $('#f');
       ses.items.forEach((it, i) => {
         const prev = ultimoDe(it.ejercicioId);
-        editorSeries($(`[data-editor="${i}"]`), Object.assign(it, { previas: prev ? prev.series : null }), guardar);
+        editorSeries($(`[data-editor="${i}"]`), Object.assign(it, { previas: prev ? prev.series : null, descanso: () => descansoDe(it.ejercicioId) }), guardar);
       });
       f.fecha.onchange = () => { ses.fecha = f.fecha.value; guardar(); };
       $('#descartar').onclick = () => {
@@ -1406,6 +1424,9 @@ function vistaFormCategoria(c) {
     <main class="wrap"><form id="f" novalidate>
       <label class="campo"><span>Nombre</span><input name="nombre" maxlength="40" value="${esc(c?.nombre || '')}" placeholder="Pecho, Espalda, Glúteos…"></label>
       <fieldset><legend>Color</legend><div class="swatches">${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<button type="button" class="swatch ${n === color ? 'on' : ''}" data-color="${n}" style="--cat:var(--c${n})" aria-label="Color ${n}"></button>`).join('')}</div></fieldset>
+      <fieldset><legend>Descanso entre series</legend>
+        ${selectorDescanso(c?.descanso || 0, `General (${fmtSeg(leerLocal('descanso', 90) || 90)})`)}
+        <p class="nota">Se aplica a todos sus ejercicios, salvo a los que tengan uno propio.</p></fieldset>
       <p class="err" id="err" hidden></p>
       <button class="btn primario ancho" type="submit">${c ? 'Guardar' : 'Crear categoría'}</button>
       ${c ? '<button class="btn peligro ancho" type="button" id="borrar">Borrar categoría</button>' : ''}
@@ -1415,12 +1436,14 @@ function vistaFormCategoria(c) {
     formulario: true,
     bind() {
       const f = $('#f');
+      let descanso = c?.descanso || 0;
+      bindSelectorDescanso(s => { descanso = s; });
       $$('[data-color]').forEach(b => b.onclick = () => { color = +b.dataset.color; $$('[data-color]').forEach(x => x.classList.toggle('on', x === b)); });
       f.onsubmit = ev => {
         ev.preventDefault();
         const nombre = f.nombre.value.trim();
         if (!nombre) { $('#err').textContent = 'Ponle un nombre.'; $('#err').hidden = false; return; }
-        marcar('categorias', { id: c?.id || uid(), nombre, color, creado: c?.creado || ahora(), borrado: false });
+        marcar('categorias', { id: c?.id || uid(), nombre, color, descanso, creado: c?.creado || ahora(), borrado: false });
         toast(c ? 'Categoría guardada' : 'Categoría creada');
         location.replace('#/ejercicios');
       };
@@ -1443,6 +1466,9 @@ function vistaFormEjercicio(x) {
       <label class="campo"><span>Nombre</span><input name="nombre" maxlength="60" value="${esc(x?.nombre || '')}" placeholder="Press de pecho"></label>
       <label class="campo"><span>Categoría</span><select name="cat">${cats.map(c => `<option value="${c.id}" ${x?.categoriaId === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select></label>
       ${cats.length ? '' : '<p class="nota">Primero crea una categoría.</p>'}
+      <fieldset><legend>Descanso entre series</legend>
+        ${selectorDescanso(x?.descanso || 0, 'Como su categoría')}
+        <p class="nota" id="desc-hereda"></p></fieldset>
       <p class="err" id="err" hidden></p>
       <button class="btn primario ancho" type="submit" ${cats.length ? '' : 'disabled'}>${x ? 'Guardar' : 'Crear ejercicio'}</button>
       ${x ? '<button class="btn peligro ancho" type="button" id="borrar">Borrar ejercicio</button>' : ''}
@@ -1452,11 +1478,19 @@ function vistaFormEjercicio(x) {
     formulario: true,
     bind() {
       const f = $('#f');
+      let descanso = x?.descanso || 0;
+      const explicar = () => {
+        const c = categoria(f.cat.value);
+        const general = leerLocal('descanso', 90) || 90;
+        $('#desc-hereda').textContent = `«Como su categoría» = ${fmtSeg(c.descanso || general)}${c.descanso ? ` (${c.nombre})` : ' (el general de Ajustes)'}.`;
+      };
+      bindSelectorDescanso(s => { descanso = s; });
+      if (f.cat) { f.cat.onchange = explicar; explicar(); }
       f.onsubmit = ev => {
         ev.preventDefault();
         const nombre = f.nombre.value.trim();
         if (!nombre) { $('#err').textContent = 'Ponle un nombre.'; $('#err').hidden = false; return; }
-        marcar('ejercicios', { id: x?.id || uid(), nombre, categoriaId: f.cat.value, creado: x?.creado || ahora(), borrado: false });
+        marcar('ejercicios', { id: x?.id || uid(), nombre, categoriaId: f.cat.value, descanso, creado: x?.creado || ahora(), borrado: false });
         toast(x ? 'Ejercicio guardado' : 'Ejercicio creado');
         location.replace('#/ejercicios');
       };
