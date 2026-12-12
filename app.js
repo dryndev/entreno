@@ -445,6 +445,39 @@ function graficoLinea({ puntos, color = 'var(--c1)', fmtY = fmtN, cero = false, 
 }
 
 /**
+ * Varias líneas en el mismo eje de tiempo. lineas: [{id, nombre, color, discontinua?, puntos:[{x, y, tip}]}]
+ * y = % de cambio (las líneas se comparan entre sí aunque midan cosas distintas).
+ */
+function graficoVarias({ lineas, desde, hasta, alto = 230, nombre = '' }) {
+  const conDatos = lineas.filter(l => l.puntos.length);
+  if (!conDatos.length) return sinDatos('Elige abajo qué quieres ver. Cada ejercicio necesita al menos un registro en el periodo.');
+  const W = 340, H = alto, L = 40, R = 12, T = 12, B = 24;
+  let x0 = deISO(desde).getTime(), x1 = deISO(hasta).getTime();
+  if (x0 === x1) { x0 -= 3 * 864e5; x1 += 3 * 864e5; }
+  const ys = conDatos.flatMap(l => l.puntos.map(p => p.y));
+  const { lo, hi, ticks } = escala(Math.min(0, ...ys), Math.max(0, ...ys));
+  const sx = f => L + (deISO(f).getTime() - x0) / (x1 - x0) * (W - L - R);
+  const sy = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const fmtPct = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${NF1.format(Math.abs(v))} %`;
+  const meses = [desde, masDias(desde, Math.round(diasEntre(desde, hasta) / 2)), hasta];
+  const cuerpo = conDatos.map(l => {
+    const pts = l.puntos.map(p => ({ ...p, cx: sx(p.x), cy: sy(p.y) }));
+    const d = pts.map((p, i) => `${i ? 'L' : 'M'}${p.cx.toFixed(1)},${p.cy.toFixed(1)}`).join('');
+    const marcas = pts.length <= 30;
+    return `<g class="serie-l">${pts.length > 1 ? `<path class="linea ${l.discontinua ? 'disc' : ''}" d="${d}" style="stroke:${l.color}"/>` : ''}
+      ${pts.map((p, i) => (marcas || i === pts.length - 1 ? `<circle class="marca" cx="${p.cx}" cy="${p.cy}" r="${pts.length > 1 ? 3.5 : 4.5}" style="fill:${l.color}"/>` : '')).join('')}</g>`;
+  }).join('');
+  const hits = conDatos.flatMap(l => l.puntos.map(p => `<circle class="hit" cx="${sx(p.x)}" cy="${sy(p.y)}" r="12" data-cx="${sx(p.x)}" data-tip="${esc(`${l.nombre} · ${fechaCorta(p.x, true)}\n${p.tip} (${fmtPct(p.y)})`)}"/>`)).join('');
+  return `<div class="grafico"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(nombre)}">
+    ${ticks.map(v => `<line class="${v === 0 ? 'baseline' : 'grid'}" x1="${L}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}"/>
+      <text class="eje" x="${L - 6}" y="${sy(v) + 3.5}" text-anchor="end">${v > 0 ? '+' : v < 0 ? '−' : ''}${NF1.format(Math.abs(v))}%</text>`).join('')}
+    ${meses.map((f, i) => `<text class="eje" x="${sx(f)}" y="${H - 6}" text-anchor="${['start', 'middle', 'end'][i]}">${fechaCorta(f)}</text>`).join('')}
+    <line class="cruz" y1="${T}" y2="${H - B}" x1="0" x2="0" visibility="hidden"/>
+    ${cuerpo}${hits}
+  </svg><div class="tip" hidden></div></div>`;
+}
+
+/**
  * Barras (apiladas si hay varias series). grupos: [{etiqueta, tip, valores:{serie: v}}], series: [{id, nombre, color}]
  */
 function graficoBarras({ grupos, series, fmtY = fmtN, alto = 190, nombre = '' }) {
@@ -1450,6 +1483,98 @@ function seriesSemanales(lista, r, porCategoria) {
   });
 }
 
+/* ---------- Todo junto: ejercicios y peso en un mismo gráfico ----------
+ * Cada línea es el % de cambio desde su primer dato del periodo, así se comparan el peso corporal
+ * y los ejercicios aunque tengan escalas distintas. Lo elegido (y su color) se recuerda en este móvil. */
+const COMBO_PESO = 'peso';
+function estadoCombo() {
+  let st = leerLocal('combo', null);
+  if (!st || typeof st !== 'object' || !st.sel) {
+    // Primera vez: el peso y los 3 ejercicios que más has hecho
+    const cuenta = {};
+    for (const e of entrenos()) cuenta[e.ejercicioId] = (cuenta[e.ejercicioId] || 0) + 1;
+    const top = Object.keys(cuenta).sort((a, b) => cuenta[b] - cuenta[a]).slice(0, 3);
+    st = { metrica: 'rm', sel: {} };
+    if (pesos().length) st.sel[COMBO_PESO] = 0;
+    top.forEach((id, i) => { st.sel[id] = i + 1; });
+  }
+  for (const id of Object.keys(st.sel)) if (id !== COMBO_PESO && (!S.ejercicios[id] || S.ejercicios[id].borrado)) delete st.sel[id];
+  return st;
+}
+// Colores fijos por elección: el peso, gris oscuro y discontinuo; los ejercicios, la paleta en orden (máx. 8)
+const colorCombo = (id, i) => (id === COMBO_PESO ? 'var(--text)' : `var(--c${i})`);
+function lineaCombo(id, metrica, r) {
+  if (id === COMBO_PESO) {
+    const ps = pesos().filter(p => p.fecha >= r.desde && p.fecha <= r.hasta);
+    if (!ps.length) return [];
+    return ps.map(p => ({ x: p.fecha, y: (p.kg - ps[0].kg) / ps[0].kg * 100, tip: fmtKg(p.kg) }));
+  }
+  const ms = enRango(entrenosDe(id), r.desde, r.hasta).map(e => ({ f: e.fecha, m: metricas(e) }));
+  const sinPeso = ms.length && ms.every(x => !x.m.pesoMax);
+  const k = sinPeso ? 'repsMax' : metrica;
+  // un punto por día (el mejor)
+  const porDia = {};
+  for (const x of ms) if (x.m[k] > 0) porDia[x.f] = Math.max(porDia[x.f] || 0, x.m[k]);
+  const dias = Object.keys(porDia).sort();
+  if (!dias.length) return [];
+  const base = porDia[dias[0]];
+  return dias.map(f => ({ x: f, y: (porDia[f] - base) / base * 100, tip: FMT_METRICA[k](porDia[f]) }));
+}
+function tarjetaTodoJunto(r) {
+  const st = estadoCombo();
+  const conDatos = new Set(entrenos().map(e => e.ejercicioId));
+  const candidatos = [
+    ...(pesos().length ? [{ id: COMBO_PESO, nombre: 'Peso corporal' }] : []),
+    ...vivos('ejercicios').filter(x => conDatos.has(x.id)).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')).map(x => ({ id: x.id, nombre: x.nombre })),
+  ];
+  const lineas = candidatos.filter(c => c.id in st.sel).map(c => ({
+    ...c, color: colorCombo(c.id, st.sel[c.id]), discontinua: c.id === COMBO_PESO, puntos: lineaCombo(c.id, st.metrica, r),
+  }));
+  const fmtPct = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${NF1.format(Math.abs(v))} %`;
+  const nEj = Object.keys(st.sel).filter(id => id !== COMBO_PESO).length;
+  return `<div class="card chart-card" id="combo">
+    <h3>Todo junto</h3><p class="desc">% de cambio de cada uno desde su primer dato del periodo${st.metrica === 'rm' ? ' · ejercicios por 1RM estimado' : ' · ejercicios por peso máximo'}</p>
+    <div class="seg" style="margin:0 0 10px"><button type="button" data-combo-m="rm" class="${st.metrica === 'rm' ? 'on' : ''}">1RM estimado</button><button type="button" data-combo-m="pesoMax" class="${st.metrica === 'pesoMax' ? 'on' : ''}">Peso máximo</button></div>
+    ${graficoVarias({ lineas, desde: r.desde, hasta: r.hasta, nombre: 'Progreso de ejercicios y peso corporal' })}
+    <div class="chips combo-chips">${candidatos.map(c => {
+      const on = c.id in st.sel, lleno = !on && c.id !== COMBO_PESO && nEj >= 8;
+      const l = lineas.find(x => x.id === c.id), ult = l?.puntos.at(-1);
+      return `<button type="button" class="chip ${on ? 'on' : ''}" data-combo="${c.id}" aria-pressed="${on}" ${lleno ? 'disabled title="Máximo 8 ejercicios a la vez"' : ''}>
+        ${on ? `<i class="trazo ${c.id === COMBO_PESO ? 'disc' : ''}" style="--cat:${colorCombo(c.id, st.sel[c.id])}"></i>` : ''}${esc(c.nombre)}${on && ult ? ` <small>${fmtPct(ult.y)}</small>` : ''}</button>`;
+    }).join('')}</div>
+    <p class="nota" style="padding:6px 4px 0">Toca para añadir o quitar (hasta 8 ejercicios). Toca un punto para ver el valor.</p>
+    ${tablaDatos(['', 'Primero', 'Último', 'Cambio'], lineas.filter(l => l.puntos.length).map(l => {
+      const a = l.puntos[0], b = l.puntos.at(-1);
+      return [l.nombre, a.tip, b.tip, fmtPct(b.y)];
+    }))}
+  </div>`;
+}
+function bindCombo() {
+  const caja = $('#combo');
+  if (!caja) return;
+  caja.addEventListener('click', ev => {
+    const m = ev.target.closest('[data-combo-m]'), b = ev.target.closest('[data-combo]');
+    if (!m && !b) return;
+    const st = estadoCombo();
+    if (m) st.metrica = m.dataset.comboM;
+    else {
+      const id = b.dataset.combo;
+      if (id in st.sel) delete st.sel[id];
+      else if (id === COMBO_PESO) st.sel[id] = 0;
+      else {
+        const usados = new Set(Object.values(st.sel));
+        const libre = [1, 2, 3, 4, 5, 6, 7, 8].find(i => !usados.has(i));
+        if (!libre) return toast('Máximo 8 ejercicios a la vez');
+        st.sel[id] = libre;
+      }
+    }
+    guardarLocal('combo', st);
+    const y = window.scrollY;
+    render();
+    window.scrollTo(0, y);
+  });
+}
+
 function vistaProgresoGeneral() {
   const r = rangoProgreso(P.rango);
   const lista = enRango(entrenos(), r.desde, r.hasta);
@@ -1461,6 +1586,7 @@ function vistaProgresoGeneral() {
   const seriesPorCat = cats.map(c => ({ nombre: c.nombre, color: colorCat(c), v: lista.filter(e => ejercicio(e.ejercicioId).categoriaId === c.id).reduce((a, e) => a + e.series.length, 0) })).filter(x => x.v);
   const nPR = lista.filter(e => records().prs[e.id]).length;
   return `
+    ${tarjetaTodoJunto(r)}
     <div class="tiles">
       ${tile('Días entrenados', new Set(lista.map(e => e.fecha)).size)}
       ${tile('Series', lista.reduce((a, e) => a + e.series.length, 0))}
@@ -1579,7 +1705,7 @@ function vistaProgreso(tipo, id) {
     ${cabecera(titulo)}
     <main class="wrap">${selectorProgreso(actual)}${selectorRango()}${cuerpo}</main>
     ${fab()}${nav('progreso')}`;
-  return { html, bind() { bindRango(); bindSelector(); } };
+  return { html, bind() { bindRango(); bindSelector(); bindCombo(); } };
 }
 
 /* ---------- Peso corporal ---------- */

@@ -306,6 +306,13 @@ body.descansando #app { padding-bottom: calc(230px + env(safe-area-inset-bottom)
 .grafico .baseline { stroke: var(--base); stroke-width: 1; }
 .grafico .eje { fill: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
 .grafico .linea { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.grafico .linea.disc { stroke-dasharray: 5 4; }
+.combo-chips { gap: 6px; margin-top: 10px; }
+.combo-chips .chip { padding: 6px 10px; font-size: 13px; gap: 6px; }
+.combo-chips .chip small { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+.combo-chips .chip:disabled { opacity: .45; cursor: not-allowed; }
+.trazo { display: inline-block; width: 14px; height: 0; border-top: 2.5px solid var(--cat); border-radius: 2px; }
+.trazo.disc { border-top-style: dashed; }
 .grafico .marca { stroke: var(--card); stroke-width: 2; }
 .grafico .marca-pr { stroke: var(--card); stroke-width: 2; fill: var(--gold); }
 .grafico .hit { fill: transparent; cursor: pointer; }

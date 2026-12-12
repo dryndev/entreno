@@ -1,11 +1,11 @@
-// Service worker: guarda la app en el móvil para que abra sin conexión.
-// Cada vez que se cambie algún archivo de la app, hay que subir el número de VERSION:
-// los móviles detectan la versión nueva y muestran el aviso "Actualizar".
-const VERSION = 'entreno-v7';
+﻿// Service worker: guarda la app en el mÃ³vil para que abra sin conexiÃ³n.
+// Cada vez que se cambie algÃºn archivo de la app, hay que subir el nÃºmero de VERSION:
+// los mÃ³viles detectan la versiÃ³n nueva y muestran el aviso "Actualizar".
+const VERSION = 'entreno-v8';
 const ARCHIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
-  // cache: 'reload' = saltarse la caché HTTP del navegador y bajar siempre lo último
+  // cache: 'reload' = saltarse la cachÃ© HTTP del navegador y bajar siempre lo Ãºltimo
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(ARCHIVOS.map(u => new Request(u, { cache: 'reload' })))));
 });
 
