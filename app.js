@@ -209,6 +209,10 @@ const pendiente = (tabla, id) => !!S.pendientes[`${tabla}:${id}`];
 
 /* ---------- Métricas y récords ---------- */
 const NOMBRE_METRICA = { pesoMax: 'Peso máximo', rm: '1RM estimado', vol: 'Volumen', repsMax: 'Repeticiones' };
+/** Fuerza relativa: kilos ÷ peso corporal, p. ej. "1,25×" (levantas 1,25 veces lo que pesas) */
+const fmtRel = n => `${NF.format(Math.round(n * 100) / 100)}×`;
+/** 1RM (u otra marca) dividida entre el peso corporal de ese día o el más cercano: { v, pc } o null */
+const relativa = (kg, fecha) => { const pc = pesoCorporalEn(fecha); return pc && kg > 0 ? { v: kg / pc.kg, pc } : null; };
 const FMT_METRICA = { pesoMax: fmtKg, rm: fmtKg, vol: fmtVol, repsMax: n => `${fmtN(n)} reps` };
 
 /** Peso corporal registrado más cerca de una fecha (el mismo día si lo hay): { kg, fecha } o null */
@@ -448,6 +452,7 @@ function graficoLinea({ puntos, color = 'var(--c1)', fmtY = fmtN, cero = false, 
  * Varias líneas en el mismo eje de tiempo. lineas: [{id, nombre, color, discontinua?, puntos:[{x, y, tip}]}]
  * modo 'pct': y = % de cambio (las líneas se comparan entre sí aunque midan cosas distintas); p.pct siempre es el %.
  * modo 'kg': y = kilos (todas las líneas en la misma unidad, un solo eje).
+ * modo 'rel': y = veces tu peso corporal (fuerza relativa).
  */
 function graficoVarias({ lineas, desde, hasta, alto = 230, nombre = '', modo = 'pct' }) {
   const conDatos = lineas.filter(l => l.puntos.length);
@@ -473,7 +478,7 @@ function graficoVarias({ lineas, desde, hasta, alto = 230, nombre = '', modo = '
   return `<div class="grafico"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(nombre)}">
     ${ticks.map(v => `<line class="${pct && v === 0 ? 'baseline' : 'grid'}" x1="${L}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}"/>
       <text class="eje" x="${L - 6}" y="${sy(v) + 3.5}" text-anchor="end">${pct ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${NF1.format(Math.abs(v))}%` : fmtEje(v)}</text>`).join('')}
-    ${pct ? '' : `<text class="eje" x="${L - 6}" y="${T - 2}" text-anchor="end">kg</text>`}
+    ${pct ? '' : `<text class="eje" x="${L - 6}" y="${T - 2}" text-anchor="end">${modo === 'rel' ? '× peso' : 'kg'}</text>`}
     ${meses.map((f, i) => `<text class="eje" x="${sx(f)}" y="${H - 6}" text-anchor="${['start', 'middle', 'end'][i]}">${fechaCorta(f)}</text>`).join('')}
     <line class="cruz" y1="${T}" y2="${H - B}" x1="0" x2="0" visibility="hidden"/>
     ${cuerpo}${hits}
@@ -1507,7 +1512,8 @@ function estadoCombo() {
 // Colores fijos por elección: el peso, gris oscuro y discontinuo; los ejercicios, la paleta en orden (máx. 8)
 const colorCombo = (id, i) => (id === COMBO_PESO ? 'var(--text)' : `var(--c${i})`);
 function lineaCombo(id, metrica, r, modo = 'pct') {
-  const punto = (x, v, base, tip) => { const pct = (v - base) / base * 100; return { x, y: modo === 'kg' ? v : pct, pct, tip }; };
+  const punto = (x, v, base, tip) => { const pct = (v - base) / base * 100; return { x, y: modo === 'pct' ? pct : v, pct, tip }; };
+  if (id === COMBO_PESO && modo === 'rel') return [];   // tu peso entre tu peso siempre es 1
   if (id === COMBO_PESO) {
     const ps = pesos().filter(p => p.fecha >= r.desde && p.fecha <= r.hasta);
     if (!ps.length) return [];
@@ -1515,19 +1521,24 @@ function lineaCombo(id, metrica, r, modo = 'pct') {
   }
   const ms = enRango(entrenosDe(id), r.desde, r.hasta).map(e => ({ f: e.fecha, m: metricas(e) }));
   const sinPeso = ms.length && ms.every(x => !x.m.pesoMax);
-  if (sinPeso && modo === 'kg') return [];   // sin kilos no cabe en un eje de kg
+  if (sinPeso && modo !== 'pct') return [];   // sin kilos no cabe en un eje de kg ni se puede dividir por tu peso
   const k = sinPeso ? 'repsMax' : metrica;
   // un punto por día (el mejor)
   const porDia = {};
   for (const x of ms) if (x.m[k] > 0) porDia[x.f] = Math.max(porDia[x.f] || 0, x.m[k]);
   const dias = Object.keys(porDia).sort();
   if (!dias.length) return [];
+  if (modo === 'rel') {
+    const rel = dias.map(f => ({ f, r: relativa(porDia[f], f) })).filter(x => x.r);
+    if (!rel.length) return [];
+    return rel.map(x => punto(x.f, x.r.v, rel[0].r.v, `${fmtRel(x.r.v)} tu peso · ${FMT_METRICA[k](porDia[x.f])} ÷ ${fmtKg(x.r.pc.kg)}`));
+  }
   const base = porDia[dias[0]];
   return dias.map(f => punto(f, porDia[f], base, FMT_METRICA[k](porDia[f])));
 }
 function tarjetaTodoJunto(r) {
   const st = estadoCombo();
-  const modo = st.modo === 'kg' ? 'kg' : 'pct';
+  const modo = ['kg', 'rel'].includes(st.modo) ? st.modo : 'pct';
   const conDatos = new Set(entrenos().map(e => e.ejercicioId));
   const candidatos = [
     ...(pesos().length ? [{ id: COMBO_PESO, nombre: 'Peso corporal' }] : []),
@@ -1536,27 +1547,34 @@ function tarjetaTodoJunto(r) {
   const lineas = candidatos.filter(c => c.id in st.sel).map(c => ({
     ...c, color: colorCombo(c.id, st.sel[c.id]), discontinua: c.id === COMBO_PESO, puntos: lineaCombo(c.id, st.metrica, r, modo),
   }));
-  const sinKg = modo === 'kg' ? lineas.filter(l => !l.puntos.length && l.id !== COMBO_PESO && enRango(entrenosDe(l.id), r.desde, r.hasta).length) : [];
+  const sinKg = modo !== 'pct' ? lineas.filter(l => !l.puntos.length && l.id !== COMBO_PESO && enRango(entrenosDe(l.id), r.desde, r.hasta).length) : [];
+  const DESC = {
+    pct: '% de cambio de cada uno desde su primer dato del periodo',
+    kg: 'Kilos de cada uno',
+    rel: 'Fuerza relativa: kilos ÷ tu peso de ese día (o el más cercano). Si sube, eres más fuerte para lo que pesas',
+  };
   const fmtPct = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${NF1.format(Math.abs(v))} %`;
   const nEj = Object.keys(st.sel).filter(id => id !== COMBO_PESO).length;
   return `<div class="card chart-card" id="combo">
-    <h3>Todo junto</h3><p class="desc">${modo === 'pct' ? '% de cambio de cada uno desde su primer dato del periodo' : 'Kilos de cada uno'}${st.metrica === 'rm' ? ' · ejercicios por 1RM estimado' : ' · ejercicios por peso máximo'}</p>
+    <h3>Todo junto</h3><p class="desc">${DESC[modo]}${st.metrica === 'rm' ? ' · ejercicios por 1RM estimado' : ' · ejercicios por peso máximo'}</p>
     <div class="combo-ctrl">
-      <div class="seg"><button type="button" data-combo-modo="pct" class="${modo === 'pct' ? 'on' : ''}">%</button><button type="button" data-combo-modo="kg" class="${modo === 'kg' ? 'on' : ''}">kg</button></div>
+      <div class="seg">${[['pct', '%'], ['kg', 'kg'], ['rel', '÷ peso']].map(([v, t]) => `<button type="button" data-combo-modo="${v}" class="${modo === v ? 'on' : ''}">${t}</button>`).join('')}</div>
       <div class="seg"><button type="button" data-combo-m="rm" class="${st.metrica === 'rm' ? 'on' : ''}">1RM estimado</button><button type="button" data-combo-m="pesoMax" class="${st.metrica === 'pesoMax' ? 'on' : ''}">Peso máximo</button></div>
     </div>
     ${graficoVarias({ lineas, desde: r.desde, hasta: r.hasta, modo, nombre: 'Progreso de ejercicios y peso corporal' })}
+    ${modo === 'rel' && !pesos().length ? `<p class="nota" style="padding:6px 4px 0">Para esto necesitas apuntar tu peso: <a href="#/peso" style="color:var(--accent);font-weight:600">ir a «Peso»</a>.</p>` : ''}
+    ${modo === 'rel' && COMBO_PESO in st.sel && pesos().length ? '<p class="nota" style="padding:6px 4px 0">Aquí no sale la línea de tu peso: ya está dentro de cada ejercicio.</p>' : ''}
     ${sinKg.length ? `<p class="nota" style="padding:6px 4px 0">${sinKg.map(l => esc(l.nombre)).join(', ')}: sin kilos, solo se ve en %.</p>` : ''}
     <div class="chips combo-chips">${candidatos.map(c => {
       const on = c.id in st.sel, lleno = !on && c.id !== COMBO_PESO && nEj >= 8;
       const l = lineas.find(x => x.id === c.id), ult = l?.puntos.at(-1);
       return `<button type="button" class="chip ${on ? 'on' : ''}" data-combo="${c.id}" aria-pressed="${on}" ${lleno ? 'disabled title="Máximo 8 ejercicios a la vez"' : ''}>
-        ${on ? `<i class="trazo ${c.id === COMBO_PESO ? 'disc' : ''}" style="--cat:${colorCombo(c.id, st.sel[c.id])}"></i>` : ''}${esc(c.nombre)}${on && ult ? ` <small>${modo === 'kg' ? ult.tip : fmtPct(ult.pct)}</small>` : ''}</button>`;
+        ${on ? `<i class="trazo ${c.id === COMBO_PESO ? 'disc' : ''}" style="--cat:${colorCombo(c.id, st.sel[c.id])}"></i>` : ''}${esc(c.nombre)}${on && ult ? ` <small>${modo === 'kg' ? ult.tip : modo === 'rel' ? fmtRel(ult.y) : fmtPct(ult.pct)}</small>` : ''}</button>`;
     }).join('')}</div>
     <p class="nota" style="padding:6px 4px 0">Toca para añadir o quitar (hasta 8 ejercicios). Toca un punto para ver el valor.</p>
     ${tablaDatos(['', 'Primero', 'Último', 'Cambio'], lineas.filter(l => l.puntos.length).map(l => {
       const a = l.puntos[0], b = l.puntos.at(-1);
-      return [l.nombre, a.tip, b.tip, fmtPct(b.pct)];
+      return modo === 'rel' ? [l.nombre, fmtRel(a.y), fmtRel(b.y), fmtPct(b.pct)] : [l.nombre, a.tip, b.tip, fmtPct(b.pct)];
     }))}
   </div>`;
 }
@@ -1651,6 +1669,25 @@ function vistaProgresoCategoria(cat) {
     }).join('') : '<div class="vacio">No hay ejercicios.</div>'}</div>`;
 }
 
+/** Fuerza relativa a tu peso: 1RM estimado ÷ peso corporal de ese día (o el más cercano) */
+function tarjetaRelativa(dias, mDia, color) {
+  const cab = `<h3>Fuerza relativa a tu peso</h3><p class="desc">1RM estimado ÷ tu peso de ese día (o el más cercano). Si sube, eres más fuerte para lo que pesas, aunque hayas adelgazado o engordado.</p>`;
+  if (!pesos().length) return `<div class="card chart-card">${cab}${sinDatos('Apunta tu peso en <a href="#/peso" style="color:var(--accent);font-weight:600">«Peso»</a> para ver esta gráfica.')}</div>`;
+  const pts = dias.map(f => { const m = mDia(f), r = relativa(m.rm, f); return r && { x: f, y: r.v, rm: m.rm, pc: r.pc }; }).filter(Boolean);
+  if (!pts.length) return `<div class="card chart-card">${cab}${sinDatos()}</div>`;
+  const a = pts[0], b = pts.at(-1);
+  const cambio = (x, y) => { const c = Math.round((y - x) / x * 100); return `${c > 0 ? '+' : c < 0 ? '−' : ''}${Math.abs(c)} %`; };
+  const resumen = pts.length > 1 ? `<div class="tiles" style="margin:0 0 10px">
+      ${tile('Ahora', fmtRel(b.y), `tu peso · ${cambio(a.y, b.y)}`)}
+      ${tile('1RM', fmtKg(b.rm), cambio(a.rm, b.rm))}
+      ${tile('Tu peso', fmtKg(b.pc.kg), cambio(a.pc.kg, b.pc.kg))}</div>
+    <p class="nota" style="padding:0 4px 8px">${b.y > a.y + 1e-9 ? '▲ Eres más fuerte para lo que pesas que' : b.y < a.y - 1e-9 ? '▼ Eres algo menos fuerte para lo que pesas que' : '= Igual de fuerte para lo que pesas que'} el ${fechaCorta(a.x, true)}.</p>` : '';
+  return `<div class="card chart-card">${cab}${resumen}
+    ${graficoLinea({ puntos: pts.map(p => ({ x: p.x, y: p.y, tip: `${fechaCorta(p.x, true)}\n${fmtRel(p.y)} tu peso\n1RM ${fmtKg(p.rm)} ÷ ${fmtKg(p.pc.kg)}${p.pc.fecha !== p.x ? ` (peso del ${fechaCorta(p.pc.fecha)})` : ''}` })), color, fmtY: fmtRel, nombre: 'Fuerza relativa a tu peso' })}
+    ${tablaDatos(['Fecha', '× peso', '1RM', 'Peso corporal'], pts.slice().reverse().map(p => [fechaCorta(p.x, true), fmtRel(p.y), fmtKg(p.rm), fmtKg(p.pc.kg)]))}
+  </div>`;
+}
+
 function vistaProgresoEjercicio(ej) {
   const r = rangoProgreso(P.rango);
   const todos = entrenosDe(ej.id);
@@ -1694,7 +1731,8 @@ function vistaProgresoEjercicio(ej) {
     <div class="card chart-card">
       <h3>1RM estimado</h3><p class="desc">Lo que podrías levantar a una repetición (fórmula de Epley)</p>
       ${graficoLinea({ puntos: puntos('rm'), color, fmtY: fmtKg, nombre: '1RM estimado' })}
-    </div>`}
+    </div>
+    ${tarjetaRelativa(dias, mDia, color)}`}
     ${!sinPeso ? `<div class="card chart-card">
       <h3>Volumen por sesión</h3><p class="desc">Kilos × repeticiones de todas las series</p>
       ${graficoBarras({ grupos: dias.map(f => { const m = mDia(f); return { etiqueta: fechaCorta(f), tip: `${fechaCorta(f, true)}\n${fmtVol(m.vol)}\n${m.resumen}`, valores: { v: m.vol } }; }), series: [{ id: 'v', nombre: 'Volumen', color }], fmtY: fmtVol, nombre: 'Volumen por sesión' })}
