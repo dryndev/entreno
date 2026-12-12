@@ -393,3 +393,23 @@ body.descansando #app { padding-bottom: calc(230px + env(safe-area-inset-bottom)
   background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 12px; font-size: 14px; max-width: calc(100vw - 32px);
 }
 #toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+/* v11: botones −/+ bajo la serie activa */
+.serie .num { padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--muted); text-align: left; min-height: 42px; cursor: pointer; }
+.serie.activa .num { color: var(--accent); }
+.pasos + .serie, .rir-sel + .serie { border-top: 1px solid var(--line); }
+.pasos { display: flex; align-items: center; gap: 10px; padding: 2px 10px 10px; }
+.pasos-n { font-size: 12px; font-weight: 700; color: var(--accent); min-width: 0; flex: 0 0 auto; }
+.paso { display: flex; align-items: center; gap: 6px; flex: 1; justify-content: flex-end; }
+.paso span { font-size: 13px; font-weight: 600; color: var(--muted); margin-right: 2px; }
+.paso button { width: 46px; height: 42px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 24px; font-weight: 600; line-height: 1; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.paso button:active { background: var(--accent); border-color: var(--accent); color: #fff; }
+@media (max-width: 360px) { .pasos-n { display: none; } .paso button { width: 42px; } }
+
+/* v11: editar el ejercicio sin salir del entreno */
+.ejer h3 .editar-ej { width: 36px; height: 36px; margin: -6px -6px -6px 0; color: var(--muted); }
+.fila-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.celebra .hoja { text-align: left; display: grid; gap: 14px; width: min(440px, 100%); max-height: calc(100vh - 48px); overflow-y: auto; padding: 18px 18px 20px; }
+.celebra .hoja p { margin: 0; }
+.hoja-cab { display: flex; align-items: center; justify-content: space-between; }
+.hoja-cab h2 { font-size: 20px; margin: 0; }

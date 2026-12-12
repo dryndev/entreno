@@ -99,6 +99,7 @@ const I = {
   inicio: svg('<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>'),
   historial: svg('<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>'),
   progreso: svg('<path d="M3 20h18M6 16l4-5 3 3 6-8"/>'),
+  lapiz: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
   peso: svg('<path d="M5 7h14l2 13H3z"/><circle cx="12" cy="4" r="2"/><path d="M12 11v4"/>'),
   ejercicios: svg('<path d="M6 7v10M18 7v10M3 9v6M21 9v6M6 12h12"/>'),
 };
@@ -293,9 +294,9 @@ function resumenSeries(e) {
   const total = pc && iguales ? ` (${fmtKg(cargaDe(s[0], e.fecha))})` : '';
   // fallo/recámara: "· fallo", "· R2" o, si cambia entre series, "· R2/R1/fallo"
   const rir = s.some(x => x.rir != null) ? ` · ${mismoRir ? textoRir(s[0].rir) : s.map(x => textoRir(x.rir) || '?').join('/')}` : '';
-  if (iguales) return `${s.length} × ${s[0].r}${s[0].kg || s[0].c ? ` · ${textoKg(s[0])} kg${total}` : ' reps'}${rir}`;
+  if (iguales) return `${s.length} × ${fmtN(s[0].r)}${s[0].kg || s[0].c ? ` · ${textoKg(s[0])} kg${total}` : ' reps'}${rir}`;
   const conPeso = s.some(x => x.kg || x.c);
-  return s.map(x => (conPeso ? `${x.r}×${textoKg(x)}` : `${x.r}`)).join(' · ') + (conPeso ? ' kg' : ' reps') + rir;
+  return s.map(x => (conPeso ? `${fmtN(x.r)}×${textoKg(x)}` : `${fmtN(x.r)}`)).join(' · ') + (conPeso ? ' kg' : ' reps') + rir;
 }
 
 /* ---------- Sincronización ---------- */
@@ -904,26 +905,43 @@ const Descanso = {
  * Al marcar ✓ una serie vacía se rellena con la pista, empieza el descanso y se avisa si es récord.
  */
 const conPC = s => s.c ?? true;   // en ejercicios con peso corporal, la casilla viene marcada salvo que se quite
+const redondea2 = n => Math.round(n * 100) / 100;
+/** Valor para un input: 0 se ve como "0" (no vacío) y los decimales con coma */
+const valorInput = v => (v === 0 ? '0' : aInputNum(v));
 function editorSeries(el, est, alCambiar = () => {}) {
   const pista = i => est.previas?.[i] || est.previas?.at(-1) || null;
   const rirDe = (s, i) => s.rir ?? rirInicial(est.ejId?.(), est.previas, i);
   let abierto = -1;   // serie con el selector de fallo/recámara desplegado
+  let activa = null;  // serie con los botones −/+ (null = la primera sin hacer)
+  const filaActiva = () => {
+    if (activa != null && activa < est.series.length) return activa;
+    const i = est.series.findIndex(s => !s.hecha);
+    return i < 0 ? est.series.length - 1 : i;
+  };
+  const htmlPasos = i => {
+    return `<div class="pasos" role="group" aria-label="Ajustar la serie ${i + 1} con botones">
+      <span class="pasos-n">Serie ${i + 1}</span>
+      <div class="paso"><span>Reps</span><button type="button" data-paso="r" data-d="-1" aria-label="Una repetición menos">−</button><button type="button" data-paso="r" data-d="1" aria-label="Una repetición más">+</button></div>
+      <div class="paso"><span>Kg</span><button type="button" data-paso="kg" data-d="-1" aria-label="Un kilo menos">−</button><button type="button" data-paso="kg" data-d="1" aria-label="Un kilo más">+</button></div></div>`;
+  };
   function pintar() {
     const corp = !!est.corporal?.();
     const pc = corp ? pesoCorporalEn(est.fecha?.() || hoyISO()) : null;
+    const act = filaActiva();
     const infoPC = !corp ? '' : pc
       ? `<p class="nota pc-info">${I.persona} Peso corporal: <b>${fmtKg(pc.kg)}</b> ${pc.fecha === (est.fecha?.() || hoyISO()) ? 'de ese día' : `(del ${fechaCorta(pc.fecha)}, el más cercano)`}. Con <b>PC</b> marcado, los kg son extra (en negativo si es con ayuda).</p>`
       : `<p class="nota pc-info">${I.persona} No tienes ningún peso registrado: <a href="#/peso">apúntalo en «Peso»</a> para sumarlo. Con <b>PC</b> marcado, los kg son extra.</p>`;
     el.innerHTML = `${infoPC}<div class="card series ${corp ? 'corp' : ''}"><div class="serie-cab"><span>#</span><span>Reps</span><span></span>${corp ? '<span>PC</span>' : ''}<span>${corp ? 'Kg extra' : 'Kg'}</span><span>Fallo</span><span>Hecha</span><span></span></div>
-      ${est.series.map((s, i) => { const p = pista(i); const c = corp && conPC(s); const rir = rirDe(s, i); return `<div class="serie ${s.hecha ? 'hecha' : ''}">
-        <span class="num">${i + 1}</span>
-        <input data-r="${i}" inputmode="numeric" placeholder="${p ? p.r : '10'}" value="${s.r ?? ''}" aria-label="Repeticiones serie ${i + 1}">
+      ${est.series.map((s, i) => { const p = pista(i); const c = corp && conPC(s); const rir = rirDe(s, i); return `<div class="serie ${s.hecha ? 'hecha' : ''} ${i === act ? 'activa' : ''}" data-fila="${i}">
+        <button type="button" class="num" data-activa="${i}" aria-label="Ajustar la serie ${i + 1} con botones">${i + 1}</button>
+        <input data-r="${i}" inputmode="decimal" placeholder="${p ? valorInput(p.r) : '10'}" value="${valorInput(s.r)}" aria-label="Repeticiones serie ${i + 1}">
         <span class="x">×</span>
         ${corp ? `<button type="button" class="pc" data-pc="${i}" aria-pressed="${c}" aria-label="Sumar peso corporal en la serie ${i + 1}">PC</button>` : ''}
-        <input data-kg="${i}" inputmode="decimal" placeholder="${c ? (p && p.kg ? aInputNum(p.kg) : '+0') : p && p.kg ? aInputNum(p.kg) : '—'}" value="${aInputNum(s.kg)}" aria-label="${c ? 'Kilos extra' : 'Kilos'} serie ${i + 1}">
+        <input data-kg="${i}" inputmode="decimal" placeholder="${c ? (p && p.kg ? aInputNum(p.kg) : '+0') : p && p.kg ? aInputNum(p.kg) : '—'}" value="${valorInput(s.kg)}" aria-label="${c ? 'Kilos extra' : 'Kilos'} serie ${i + 1}">
         <button type="button" class="rir ${rir ? '' : 'fallo'}" data-rir="${i}" aria-expanded="${abierto === i}" aria-label="Serie ${i + 1}: ${rir ? `${rir} en la recámara` : 'al fallo'}. Cambiar">${rir ? `+${rir}` : 'Fallo'}</button>
         <button type="button" class="check" data-hecha="${i}" aria-pressed="${!!s.hecha}" aria-label="Serie ${i + 1} hecha: empezar descanso">${I.check}</button>
         <button class="icon-btn" type="button" data-quitar="${i}" aria-label="Quitar serie ${i + 1}" ${est.series.length < 2 ? 'disabled style="opacity:.25"' : ''}>${I.x}</button></div>
+        ${i === act ? htmlPasos(i) : ''}
         ${abierto === i ? `<div class="rir-sel" role="group" aria-label="Serie ${i + 1}: ¿al fallo o cuántas guardaste?">
           ${OPCIONES_RIR.map(n => `<button type="button" class="chip ${n === rir ? 'on' : ''}" data-rir-valor="${n}">${n ? `${n}${n === 5 ? '+' : ''}` : 'Al fallo'}</button>`).join('')}
           <small>en la recámara</small></div>` : ''}`; }).join('')}</div>
@@ -932,6 +950,58 @@ function editorSeries(el, est, alCambiar = () => {}) {
         <span class="n">${est.series.length} serie${est.series.length === 1 ? '' : 's'}</span>
         <button class="btn" type="button" data-mas aria-label="Añadir serie">+</button></div>`;
   }
+  /** Mueve los botones −/+ a otra serie sin repintar (para no perder el foco ni cerrar el teclado) */
+  function moverPasos(i) {
+    if (i === filaActiva()) return;
+    activa = i;
+    const fila = $(`[data-fila="${i}"]`, el);
+    $$('.serie.activa', el).forEach(f => f.classList.remove('activa'));
+    $('.pasos', el)?.remove();
+    fila.classList.add('activa');
+    fila.insertAdjacentHTML('afterend', htmlPasos(i));
+  }
+  /** Suma d a las reps o a los kg de la serie activa. Si está vacía, parte de lo de la última vez. */
+  function paso(campo, d) {
+    const i = filaActiva(), s = est.series[i], p = pista(i);
+    if (campo === 'r') {
+      const base = aNum(s.r) ?? (p ? p.r : 0);
+      const n = Math.max(0, redondea2(base + d));
+      s.r = n || '';
+    } else {
+      const c = !!est.corporal?.() && conPC(s);
+      const base = (c ? aNumSigno(s.kg) : aNum(s.kg)) ?? (p?.kg || 0);
+      let n = redondea2(base + d);
+      if (!c) n = Math.max(0, n);
+      s.kg = n;
+      if (s.c === undefined && p?.c !== undefined) s.c = p.c;
+    }
+    const inp = $(`[data-${campo}="${i}"]`, el);
+    if (inp) inp.value = valorInput(s[campo]);
+    alCambiar();
+  }
+  // Mantener pulsado repite el paso (para subir muchos kilos rápido)
+  let repetir = null;
+  const pararRepetir = () => { clearTimeout(repetir); clearInterval(repetir); repetir = null; };
+  el.onpointerdown = ev => {
+    const b = ev.target.closest('[data-paso]');
+    if (!b) return;
+    ev.preventDefault();   // que no robe el foco ni haga zoom
+    const campo = b.dataset.paso, d = +b.dataset.d;
+    paso(campo, d);
+    try { navigator.vibrate?.(8); } catch { /* sin vibración */ }
+    pararRepetir();
+    repetir = setTimeout(() => { repetir = setInterval(() => paso(campo, d), 110); }, 450);
+    b.addEventListener('pointerup', pararRepetir, { once: true });
+    b.addEventListener('pointerleave', pararRepetir, { once: true });
+    b.addEventListener('pointercancel', pararRepetir, { once: true });
+  };
+  // focusin no tiene propiedad onfocusin: se quita el de un editor anterior en la misma caja para no duplicarlo
+  if (el._alFoco) el.removeEventListener('focusin', el._alFoco);
+  el._alFoco = ev => {
+    const t = ev.target, i = t.dataset.r ?? t.dataset.kg;
+    if (i != null) moverPasos(+i);
+  };
+  el.addEventListener('focusin', el._alFoco);
   el.oninput = ev => {
     const t = ev.target;
     if (t.dataset.r) est.series[+t.dataset.r].r = t.value;
@@ -941,7 +1011,9 @@ function editorSeries(el, est, alCambiar = () => {}) {
   el.onclick = ev => {
     const b = ev.target.closest('button');
     if (!b) return;
-    if (b.dataset.hecha) {
+    if (b.dataset.paso) { if (ev.detail === 0) paso(b.dataset.paso, +b.dataset.d); return; }   // con teclado (con el dedo ya lo hizo pointerdown)
+    if (b.dataset.activa) { activa = +b.dataset.activa; }
+    else if (b.dataset.hecha) {
       const i = +b.dataset.hecha, s = est.series[i], p = pista(i);
       s.hecha = !s.hecha;
       if (s.hecha) {
@@ -950,15 +1022,17 @@ function editorSeries(el, est, alCambiar = () => {}) {
           if (p.kg) s.kg = p.kg;
           if (s.c === undefined && p.c !== undefined) s.c = p.c;   // misma casilla PC que la última vez
         }
+        if (s.rir == null) s.rir = rirDe(s, i);   // se queda con lo que se veía aunque luego cambies el de por defecto
+        activa = null;   // los botones pasan a la siguiente serie
         Descanso.empezar(est.descanso?.());
         recordEnVivo(est);
       }
     } else if (b.dataset.rir) { const i = +b.dataset.rir; abierto = abierto === i ? -1 : i; pintar(); return; }
     else if (b.dataset.rirValor) { est.series[abierto].rir = +b.dataset.rirValor; abierto = -1; }
     else if (b.dataset.pc) { const s = est.series[+b.dataset.pc]; s.c = !conPC(s); }
-    else if (b.dataset.quitar && est.series.length > 1) { est.series.splice(+b.dataset.quitar, 1); abierto = -1; }
+    else if (b.dataset.quitar && est.series.length > 1) { est.series.splice(+b.dataset.quitar, 1); abierto = -1; activa = null; }
     else if ('mas' in b.dataset) { const u = est.series.at(-1); est.series.push({ r: u?.r ?? '', kg: u?.kg ?? '', c: u?.c, rir: u?.rir, hecha: false }); }
-    else if ('menos' in b.dataset && est.series.length > 1) { est.series.pop(); abierto = -1; }
+    else if ('menos' in b.dataset && est.series.length > 1) { est.series.pop(); abierto = -1; activa = null; }
     else return;
     pintar(); alCambiar();
   };
@@ -974,7 +1048,7 @@ function recordEnVivo(est) {
   const corp = !!ejercicio(ejId).corporal;
   const hechas = est.series.filter(s => s.hecha).map(s => {
     const c = corp && conPC(s);
-    return { r: parseInt(s.r, 10) || 0, kg: (c ? aNumSigno(s.kg) : aNum(s.kg)) || 0, c };
+    return { r: aNum(s.r) || 0, kg: (c ? aNumSigno(s.kg) : aNum(s.kg)) || 0, c };
   });
   const m = metricas({ series: hechas, fecha: est.fecha?.() || hoyISO() });
   const avisados = est.avisados ||= [];
@@ -1006,8 +1080,8 @@ function limpiarSeries(series, soloUsadas, corporal, rirDe = s => s.rir ?? 0) {
     const rTxt = String(s.r ?? '').trim(), kTxt = String(s.kg ?? '').trim();
     if (soloUsadas && !s.hecha && !rTxt) continue;
     if (!rTxt && !kTxt) continue;
-    const r = parseInt(rTxt, 10);
-    if (!(r > 0) || !/^\d+$/.test(rTxt)) return { error: 'Las repeticiones deben ser un número entero (p. ej. 10).' };
+    const r = aNum(rTxt);
+    if (!(r > 0)) return { error: 'Revisa las repeticiones: un número, con decimales si quieres (p. ej. 10 u 8,5).' };
     const c = !!corporal && conPC(s);
     const kg = kTxt ? (c ? aNumSigno(kTxt) : aNum(kTxt)) : 0;
     if (kg == null) {
@@ -1055,7 +1129,7 @@ function sugerencia(ejId, prev) {
   kg = Math.round(kg * 100) / 100;
   const series = ss.map(x => ({ r: reps(x), kg, c: trabajo[0].c }));
   const rs = series.map(x => x.r);
-  const repsTxt = rs.every(r => r === rs[0]) ? `${rs.length} × ${rs[0]}` : `${rs.join(', ')} reps`;
+  const repsTxt = rs.every(r => r === rs[0]) ? `${rs.length} × ${fmtN(rs[0])}` : `${rs.map(fmtN).join(' · ')} reps`;
   const titulo = { subir: 'Sube a', bajar: 'Baja a', mantener: 'Mantén' }[tipo];
   return { tipo, series, motivo, texto: `${titulo} ${textoKg({ kg, c })} kg · ${repsTxt}` };
 }
@@ -1106,7 +1180,8 @@ function vistaRegistrar(e) {
         <fieldset><legend>Ejercicio</legend>
           <div class="chips" id="cats"></div>
           <div class="chips" id="ejs"></div>
-          <button class="btn peq" type="button" id="nuevo-ej" style="justify-self:start">${I.mas} Nuevo ejercicio</button>
+          <div class="fila-btns"><button class="btn peq" type="button" id="nuevo-ej">${I.mas} Nuevo ejercicio</button>
+            <button class="btn peq" type="button" id="editar-ej" hidden>${I.lapiz} Editar este ejercicio</button></div>
           <div class="card pad" id="form-ej" hidden style="display:grid;gap:10px">
             <input id="ne-nombre" maxlength="60" placeholder="Nombre del ejercicio (p. ej. Press de pecho)">
             <select id="ne-cat">${cats.map(c => `<option value="${c.id}">${esc(c.nombre)}</option>`).join('')}</select>
@@ -1147,6 +1222,7 @@ function vistaRegistrar(e) {
       }
       function pintarUltima() {
         const prev = ejSel ? ultimoDe(ejSel, e?.id) : null;
+        $('#editar-ej').hidden = !ejSel;
         $('#desc-info').textContent = ejSel ? `· descanso ${fmtSeg(descansoDe(ejSel))}` : '';
         $('#ultima').hidden = !prev;
         if (prev) $('#ultima').innerHTML = `Última vez (${haceDias(prev.fecha)}): <b>${esc(resumenSeries(prev))}</b>`;
@@ -1173,6 +1249,10 @@ function vistaRegistrar(e) {
       };
       f.fecha.onchange = () => { guardarBorrador(); pintarEditor(); };
       f.nota.oninput = guardarBorrador;
+      $('#editar-ej').onclick = () => editarEjercicioEnHoja(ejSel, () => {
+        catFiltro = catFiltro && ejercicio(ejSel).categoriaId;   // si cambió de categoría, que siga visible
+        pintarCats(); pintarUltima(); pintarEditor();
+      });
       $('#nuevo-ej').onclick = () => { $('#form-ej').hidden = !$('#form-ej').hidden; $('#ne-nombre').focus(); };
       $('#ne-crear').onclick = () => {
         const nombre = $('#ne-nombre').value.trim();
@@ -1245,7 +1325,8 @@ function vistaSesion(rut) {
         ${ses.items.map((it, i) => {
           const prev = ultimoDe(it.ejercicioId);
           return `<section class="card pad ejer" style="--cat:${colorEj(it.ejercicioId)}">
-            <h3><i class="punto"></i>${esc(ejercicio(it.ejercicioId).nombre)}<span style="margin-left:auto;font-size:13px;font-weight:500;color:var(--muted)">${I.reloj.replace('class="ico"', 'width="14" height="14" style="vertical-align:-2px"')} ${fmtSeg(descansoDe(it.ejercicioId))}</span></h3>
+            <h3><i class="punto"></i>${esc(ejercicio(it.ejercicioId).nombre)}<span style="margin-left:auto;font-size:13px;font-weight:500;color:var(--muted)">${I.reloj.replace('class="ico"', 'width="14" height="14" style="vertical-align:-2px"')} ${fmtSeg(descansoDe(it.ejercicioId))}</span>
+              <button class="icon-btn editar-ej" type="button" data-editar-ej="${it.ejercicioId}" aria-label="Editar ${esc(ejercicio(it.ejercicioId).nombre)}">${I.lapiz}</button></h3>
             ${prev ? `<p class="nota" style="padding:0">Última vez (${haceDias(prev.fecha)}): <b>${esc(resumenSeries(prev))}</b></p>` : '<p class="nota" style="padding:0">Primera vez con este ejercicio</p>'}
             ${htmlSugerencia(it.ejercicioId, prev)}
             <div data-editor="${i}"></div></section>`;
@@ -1270,6 +1351,7 @@ function vistaSesion(rut) {
         const btn = caja.parentElement.querySelector('[data-aplicar-sug]');
         if (btn) btn.onclick = () => { aplicarSugerencia(it, it.ejercicioId, prev); editorSeries(caja, it, guardar); guardar(); toast('Sugerencia aplicada'); };
       });
+      $$('[data-editar-ej]').forEach(b => { b.onclick = () => editarEjercicioEnHoja(b.dataset.editarEj, () => render()); });
       f.fecha.onchange = () => { ses.fecha = f.fecha.value; guardar(); render(); };
       $('#descartar').onclick = () => {
         if (!confirm('¿Descartar lo apuntado en esta sesión?')) return;
@@ -1665,7 +1747,7 @@ function vistaProgresoCategoria(cat) {
       const est = records().porEj[x.id];
       return `<a class="fila" href="#/progreso/e/${x.id}" style="--cat:${color}"><i class="punto"></i>
         <div class="cuerpo"><div class="tit">${esc(x.nombre)}</div><div class="sub">${est ? `${est.n} sesiones` : 'Sin registros'}</div></div>
-        <div class="der">${est ? (est.mejor.pesoMax ? fmtKg(est.mejor.pesoMax) : `${est.mejor.repsMax} reps`) : ''}<small>${est ? 'mejor marca' : ''}</small></div></a>`;
+        <div class="der">${est ? (est.mejor.pesoMax ? fmtKg(est.mejor.pesoMax) : `${fmtN(est.mejor.repsMax)} reps`) : ''}<small>${est ? 'mejor marca' : ''}</small></div></a>`;
     }).join('') : '<div class="vacio">No hay ejercicios.</div>'}</div>`;
 }
 
@@ -1713,7 +1795,7 @@ function vistaProgresoEjercicio(ej) {
   const historialPR = todos.filter(e => prs[e.id]).reverse();
   return `
     <div class="tiles dos">
-      ${est ? (sinPeso ? tile('Más repeticiones', `${est.mejor.repsMax}`, fechaCorta(est.fechas.repsMax)) :
+      ${est ? (sinPeso ? tile('Más repeticiones', fmtN(est.mejor.repsMax), fechaCorta(est.fechas.repsMax)) :
         tile('Peso máximo', fmtKg(est.mejor.pesoMax), fechaCorta(est.fechas.pesoMax)) + tile('1RM estimado', fmtKg(est.mejor.rm), fechaCorta(est.fechas.rm)))
         + tile('Mejor volumen', est.mejor.vol ? fmtVol(est.mejor.vol) : '—', est.fechas.vol ? fechaCorta(est.fechas.vol) : '')
         + tile('Sesiones', est.n, `última ${haceDias(todos.at(-1).fecha)}`) : tile('Sesiones', 0)}
@@ -1721,7 +1803,7 @@ function vistaProgresoEjercicio(ej) {
     ${sinPeso ? `
     <div class="card chart-card" style="margin-top:12px">
       <h3>Máximo de repeticiones en una serie</h3><p class="desc">Los puntos dorados son récords</p>
-      ${graficoLinea({ puntos: puntos('repsMax'), color, fmtY: n => `${n} reps`, cero: true, nombre: 'Repeticiones' })}
+      ${graficoLinea({ puntos: puntos('repsMax'), color, fmtY: n => `${fmtN(n)} reps`, cero: true, nombre: 'Repeticiones' })}
     </div>` : `
     <div class="card chart-card" style="margin-top:12px">
       <h3>Peso máximo por sesión</h3><p class="desc">Kilos de la serie más pesada · los puntos dorados son récords</p>
@@ -1832,7 +1914,7 @@ function vistaEjercicios() {
     <div class="card">${ejs.length ? ejs.map(x => {
       const est = records().porEj[x.id];
       return `<div class="fila" style="--cat:${colorCat(c)}">
-        <a class="cuerpo" href="#/progreso/e/${x.id}"><div class="tit">${esc(x.nombre)}</div><div class="sub">${est ? `${est.n} sesiones · ${est.mejor.pesoMax ? 'máx. ' + fmtKg(est.mejor.pesoMax) : est.mejor.repsMax + ' reps'}` : 'Sin registros'}</div></a>
+        <a class="cuerpo" href="#/progreso/e/${x.id}"><div class="tit">${esc(x.nombre)}</div><div class="sub">${est ? `${est.n} sesiones · ${est.mejor.pesoMax ? 'máx. ' + fmtKg(est.mejor.pesoMax) : fmtN(est.mejor.repsMax) + ' reps'}` : 'Sin registros'}</div></a>
         <a class="btn peq" href="#/ejercicio/${x.id}">Editar</a></div>`;
     }).join('') : '<div class="vacio" style="padding:16px">Sin ejercicios</div>'}</div>`;
   const html = `
@@ -1895,22 +1977,21 @@ function vistaFormCategoria(c) {
   };
 }
 
-function vistaFormEjercicio(x) {
+/* Campos del ejercicio: los usa la página «Editar ejercicio» y la hoja que se abre mientras entrenas */
+function camposEjercicio(x) {
   const cats = categorias();
   const aj = x ? ajustesDe(x.id) : {};
-  const html = `
-    ${cabecera(x ? 'Editar ejercicio' : 'Nuevo ejercicio', { atras: '#/ejercicios' })}
-    <main class="wrap"><form id="f" novalidate>
+  return `
       <label class="campo"><span>Nombre</span><input name="nombre" maxlength="60" value="${esc(x?.nombre || '')}" placeholder="Press de pecho"></label>
       <label class="campo"><span>Categoría</span><select name="cat">${cats.map(c => `<option value="${c.id}" ${x?.categoriaId === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select></label>
       ${cats.length ? '' : '<p class="nota">Primero crea una categoría.</p>'}
       <fieldset><legend>Descanso entre series</legend>
         ${selectorDescanso(x?.descanso || 0, 'Como su categoría')}
-        <p class="nota" id="desc-hereda"></p></fieldset>
+        <p class="nota" data-desc-hereda></p></fieldset>
       <label class="interruptor"><input type="checkbox" name="corporal" ${x?.corporal ? 'checked' : ''}>
         <span><b>Añadir peso corporal</b><br><small>Para dominadas, fondos… Cada serie tendrá la casilla «PC» (marcada por defecto) que suma tu peso de ese día, o el más cercano. Los kg que escribas serán extra, y en negativo si usas máquina con ayuda.</small></span></label>
       <fieldset><legend>Fallo o recámara, por defecto</legend>
-        <div class="chips" id="sel-rir">${[[0, 'Al fallo'], [1, '1 en recámara'], [2, '2'], [3, '3'], [4, '4'], ['u', 'Lo de la última vez']].map(([v, t]) =>
+        <div class="chips" data-sel-rir>${[[0, 'Al fallo'], [1, '1 en recámara'], [2, '2'], [3, '3'], [4, '4'], ['u', 'Lo de la última vez']].map(([v, t]) =>
           `<button type="button" class="chip ${String(aj.rir ?? 0) === String(v) ? 'on' : ''}" data-v="${v}">${t}</button>`).join('')}</div>
         <p class="nota">Lo que sale marcado en cada serie nueva. Siempre puedes cambiarlo serie a serie.</p></fieldset>
       <fieldset><legend>Sugerencias de progresión</legend>
@@ -1918,7 +1999,56 @@ function vistaFormEjercicio(x) {
           <label>a <input name="max" inputmode="numeric" value="${aj.max || ''}" placeholder="12"></label>
           <label>subir de <input name="inc" inputmode="decimal" value="${aInputNum(aj.inc)}" placeholder="2,5"> kg</label></div>
         <p class="nota">Cuando llegues al máximo de reps en todas las series (o te sobren 3 o más en la recámara), te sugerirá subir de peso. Déjalo vacío si no quieres sugerencias.</p></fieldset>
-      <p class="err" id="err" hidden></p>
+      <p class="err" data-err hidden></p>`;
+}
+/** Conecta los campos dentro del formulario f. Al guardar llama alGuardar(ejercicio guardado). */
+function bindCamposEjercicio(f, x, alGuardar) {
+  const aj = x ? ajustesDe(x.id) : {};
+  let descanso = x?.descanso || 0;
+  const explicar = () => {
+    const c = categoria(f.cat.value);
+    const general = leerLocal('descanso', 90) || 90;
+    $('[data-desc-hereda]', f).textContent = `«Como su categoría» = ${fmtSeg(c.descanso || general)}${c.descanso ? ` (${c.nombre})` : ' (el general de Ajustes)'}.`;
+  };
+  $('#sel-descanso', f).onclick = ev => {
+    const b = ev.target.closest('[data-desc]');
+    if (!b) return;
+    $$('#sel-descanso .chip', f).forEach(c => c.classList.toggle('on', c === b));
+    descanso = +b.dataset.desc;
+  };
+  let rir = aj.rir ?? 0;
+  $('[data-sel-rir]', f).onclick = ev => {
+    const b = ev.target.closest('[data-v]');
+    if (!b) return;
+    rir = b.dataset.v === 'u' ? 'u' : +b.dataset.v;
+    $$('[data-sel-rir] .chip', f).forEach(c => c.classList.toggle('on', c === b));
+  };
+  if (f.cat) { f.cat.onchange = explicar; explicar(); }
+  f.onsubmit = ev => {
+    ev.preventDefault();
+    const err = $('[data-err]', f);
+    const fallo = m => { err.textContent = m; err.hidden = false; };
+    const nombre = f.nombre.value.trim();
+    if (!nombre) return fallo('Ponle un nombre.');
+    const ent = n => { const t = f[n].value.trim(); return !t ? 0 : /^\d+$/.test(t) ? +t : NaN; };
+    const min = ent('min'), max = ent('max'), inc = f.inc.value.trim() ? aNum(f.inc.value) : 0;
+    if (Number.isNaN(min) || Number.isNaN(max)) return fallo('El rango de reps tiene que ser de números enteros (p. ej. 8 a 12).');
+    if (!!min !== !!max || (min && max < min)) return fallo('Pon las dos reps del rango, la segunda igual o mayor (p. ej. 8 a 12).');
+    if (inc == null || inc < 0) return fallo('Revisa cuánto subir de peso (p. ej. 2,5).');
+    const ajustes = { ...aj, rir, min: undefined, max: undefined, inc: undefined, ...(min ? { min, max } : {}), ...(inc ? { inc } : {}) };
+    for (const k of Object.keys(ajustes)) if (ajustes[k] === undefined) delete ajustes[k];
+    const obj = { ...(x || {}), id: x?.id || uid(), nombre, categoriaId: f.cat.value, descanso, corporal: f.corporal.checked ? 1 : 0, ajustes, creado: x?.creado || ahora(), borrado: false };
+    marcar('ejercicios', obj);
+    alGuardar(obj);
+  };
+}
+
+function vistaFormEjercicio(x) {
+  const cats = categorias();
+  const html = `
+    ${cabecera(x ? 'Editar ejercicio' : 'Nuevo ejercicio', { atras: '#/ejercicios' })}
+    <main class="wrap"><form id="f" novalidate>
+      ${camposEjercicio(x)}
       <button class="btn primario ancho" type="submit" ${cats.length ? '' : 'disabled'}>${x ? 'Guardar' : 'Crear ejercicio'}</button>
       ${x ? '<button class="btn peligro ancho" type="button" id="borrar">Borrar ejercicio</button>' : ''}
     </form></main>`;
@@ -1927,36 +2057,10 @@ function vistaFormEjercicio(x) {
     formulario: true,
     bind() {
       const f = $('#f');
-      let descanso = x?.descanso || 0;
-      const explicar = () => {
-        const c = categoria(f.cat.value);
-        const general = leerLocal('descanso', 90) || 90;
-        $('#desc-hereda').textContent = `«Como su categoría» = ${fmtSeg(c.descanso || general)}${c.descanso ? ` (${c.nombre})` : ' (el general de Ajustes)'}.`;
-      };
-      bindSelectorDescanso(s => { descanso = s; });
-      let rir = aj.rir ?? 0;
-      $('#sel-rir').onclick = ev => {
-        const b = ev.target.closest('[data-v]');
-        if (!b) return;
-        rir = b.dataset.v === 'u' ? 'u' : +b.dataset.v;
-        $$('#sel-rir .chip').forEach(c => c.classList.toggle('on', c === b));
-      };
-      if (f.cat) { f.cat.onchange = explicar; explicar(); }
-      f.onsubmit = ev => {
-        ev.preventDefault();
-        const fallo = m => { $('#err').textContent = m; $('#err').hidden = false; };
-        const nombre = f.nombre.value.trim();
-        if (!nombre) return fallo('Ponle un nombre.');
-        const ent = n => { const t = f[n].value.trim(); return !t ? 0 : /^\d+$/.test(t) ? +t : NaN; };
-        const min = ent('min'), max = ent('max'), inc = f.inc.value.trim() ? aNum(f.inc.value) : 0;
-        if (Number.isNaN(min) || Number.isNaN(max)) return fallo('El rango de reps tiene que ser de números enteros (p. ej. 8 a 12).');
-        if (!!min !== !!max || (min && max < min)) return fallo('Pon las dos reps del rango, la segunda igual o mayor (p. ej. 8 a 12).');
-        if (inc == null || inc < 0) return fallo('Revisa cuánto subir de peso (p. ej. 2,5).');
-        const ajustes = { rir, ...(min ? { min, max } : {}), ...(inc ? { inc } : {}) };
-        marcar('ejercicios', { ...(x || {}), id: x?.id || uid(), nombre, categoriaId: f.cat.value, descanso, corporal: f.corporal.checked ? 1 : 0, ajustes, creado: x?.creado || ahora(), borrado: false });
+      bindCamposEjercicio(f, x, () => {
         toast(x ? 'Ejercicio guardado' : 'Ejercicio creado');
         location.replace('#/ejercicios');
-      };
+      });
       if (x) $('#borrar').onclick = () => {
         const n = entrenosDe(x.id).length;
         if (!confirm(n ? `«${x.nombre}» tiene ${n} registros, que dejarán de verse. ¿Borrar?` : `¿Borrar «${x.nombre}»?`)) return;
@@ -1966,6 +2070,26 @@ function vistaFormEjercicio(x) {
       f.nombre.focus();
     },
   };
+}
+
+/** Editar un ejercicio en una hoja encima de la pantalla, sin salir del entreno. alGuardar() repinta lo de debajo. */
+function editarEjercicioEnHoja(id, alGuardar) {
+  const x = ejercicio(id);
+  document.querySelector('.hoja-ej')?.remove();
+  const c = document.createElement('div');
+  c.className = 'celebra hoja-ej';
+  c.innerHTML = `<form class="caja hoja" role="dialog" aria-modal="true" aria-label="Editar ${esc(x.nombre)}" novalidate>
+    <div class="hoja-cab"><h2>Editar ejercicio</h2><button class="icon-btn" type="button" data-cerrar aria-label="Cerrar sin guardar">${I.x}</button></div>
+    ${camposEjercicio(x)}
+    <p class="nota">Los cambios valen desde ya, también para las series de hoy que aún no has marcado como hechas.</p>
+    <button class="btn primario ancho" type="submit">Guardar</button></form>`;
+  const cerrar = () => { c.remove(); document.removeEventListener('keydown', tecla); };
+  const tecla = ev => { if (ev.key === 'Escape') cerrar(); };
+  c.onclick = ev => { if (ev.target === c || ev.target.closest('[data-cerrar]')) cerrar(); };
+  document.addEventListener('keydown', tecla);
+  document.body.append(c);
+  const f = $('form', c);
+  bindCamposEjercicio(f, x, () => { cerrar(); toast('Ejercicio guardado'); alGuardar(); });
 }
 
 /* ---------- Copias de seguridad (exportar / importar) ---------- */
@@ -1998,7 +2122,7 @@ const Copia = {
       const ej = ejercicio(e.ejercicioId);
       e.series.forEach((s, i) => {
         const kg = Math.max(0, cargaDe(s, e.fecha)), pc = s.c ? pesoCorporalEn(e.fecha)?.kg ?? '' : '';
-        filas.push([e.fecha, categoria(ej.categoriaId).nombre, ej.nombre, i + 1, s.r, kg, pc, s.c ? s.kg || 0 : '', s.r * kg, s.rir ?? '', i ? '' : e.nota || '']);
+        filas.push([e.fecha, categoria(ej.categoriaId).nombre, ej.nombre, i + 1, s.r, kg, pc, s.c ? s.kg || 0 : '', Math.round(s.r * kg * 100) / 100, s.rir ?? '', i ? '' : e.nota || '']);
       });
     }
     descargar(`entreno-series-${hoyISO()}.csv`, aCSV(filas), 'text/csv;charset=utf-8');
