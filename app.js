@@ -140,7 +140,8 @@ const DB = (() => {
 const TABLAS = ['categorias', 'ejercicios', 'entrenos', 'pesos', 'rutinas'];
 const ESQUEMA = {
   categorias: { json: [], num: ['color', 'descanso'] },     // descanso en segundos (0 = el general)
-  ejercicios: { json: [], num: ['descanso', 'corporal'] }, // descanso 0 = el de su categoría · corporal 1 = suma el peso corporal
+  ejercicios: { json: ['ajustes'], num: ['descanso', 'corporal'] }, // descanso 0 = el de su categoría · corporal 1 = suma el peso corporal
+                                                                  // ajustes = { rir: 0..5 | 'u', min, max, inc } (ver ajustesDe)
   entrenos: { json: ['series'], num: [] },
   pesos: { json: [], num: ['kg'] },
   rutinas: { json: ['ejercicios'], num: [] },
@@ -161,7 +162,7 @@ function marcar(tabla, reg) {
 
 function deHoja(tabla, r) {
   const o = { ...r, borrado: r.borrado === '1' };
-  for (const k of ESQUEMA[tabla].json) o[k] = parseJSON(r[k], []);
+  for (const k of ESQUEMA[tabla].json) o[k] = parseJSON(r[k], k === 'ajustes' ? {} : []);
   for (const k of ESQUEMA[tabla].num) o[k] = aNum(r[k]) ?? 0;
   return o;
 }
@@ -228,6 +229,18 @@ const cargaDe = (s, fecha) => (s.kg || 0) + (s.c ? pesoCorporalEn(fecha)?.kg || 
 /** Texto del peso de una serie: "22,5", "PC", "PC + 5", "PC − 10" */
 const textoKg = s => (!s.c ? fmtN(s.kg) : !s.kg ? 'PC' : `PC ${s.kg > 0 ? '+' : '−'} ${fmtN(Math.abs(s.kg))}`);
 
+/* ---------- Fallo / recámara ----------
+ * Cada serie guarda rir: 0 = al fallo, n = guardaste n repeticiones en la recámara (las series antiguas no lo tienen).
+ * Cada ejercicio elige qué sale por defecto (ajustes.rir): un número fijo, o 'u' = lo que hiciste la última vez. */
+const ajustesDe = id => { const a = ejercicio(id).ajustes; return a && typeof a === 'object' && !Array.isArray(a) ? a : {}; };
+function rirInicial(ejId, previas, i) {
+  const a = ejId ? ajustesDe(ejId).rir : 0;
+  if (a === 'u') return (previas?.[i] || previas?.at(-1))?.rir ?? 0;
+  return a ?? 0;
+}
+const OPCIONES_RIR = [0, 1, 2, 3, 4, 5];
+const textoRir = n => (n == null ? '' : n === 0 ? 'fallo' : `R${n}`);   // R2 = 2 en la recámara
+
 function metricas(e) {
   let reps = 0, vol = 0, pesoMax = 0, rm = 0, repsMax = 0;
   for (const s of e.series) {
@@ -270,12 +283,15 @@ const badgesPR = id => (records().prs[id] || []).map(p => prBadge(NOMBRE_METRICA
 function resumenSeries(e) {
   const s = e.series;
   if (!s.length) return '';
+  const mismoRir = s.every(x => x.rir === s[0].rir);
   const iguales = s.every(x => x.r === s[0].r && x.kg === s[0].kg && !!x.c === !!s[0].c);
   const pc = s.some(x => x.c) && pesoCorporalEn(e.fecha);
   const total = pc && iguales ? ` (${fmtKg(cargaDe(s[0], e.fecha))})` : '';
-  if (iguales) return `${s.length} × ${s[0].r}${s[0].kg || s[0].c ? ` · ${textoKg(s[0])} kg${total}` : ' reps'}`;
+  // fallo/recámara: "· fallo", "· R2" o, si cambia entre series, "· R2/R1/fallo"
+  const rir = s.some(x => x.rir != null) ? ` · ${mismoRir ? textoRir(s[0].rir) : s.map(x => textoRir(x.rir) || '?').join('/')}` : '';
+  if (iguales) return `${s.length} × ${s[0].r}${s[0].kg || s[0].c ? ` · ${textoKg(s[0])} kg${total}` : ' reps'}${rir}`;
   const conPeso = s.some(x => x.kg || x.c);
-  return s.map(x => (conPeso ? `${x.r}×${textoKg(x)}` : `${x.r}`)).join(' · ') + (conPeso ? ' kg' : ' reps');
+  return s.map(x => (conPeso ? `${x.r}×${textoKg(x)}` : `${x.r}`)).join(' · ') + (conPeso ? ' kg' : ' reps') + rir;
 }
 
 /* ---------- Sincronización ---------- */
@@ -585,6 +601,41 @@ function celebrar(logros) {
   document.body.append(c);
 }
 
+/** Resumen al terminar: duración, series, volumen comparado con la última vez de cada ejercicio y récords.
+ *  regs = entrenos de la sesión · inicio = ISO de cuando empezó (solo rutinas) */
+function mostrarResumen({ titulo, sub, regs, inicio }) {
+  const ids = new Set(regs.map(r => r.id));
+  const anterior = r => entrenosDe(r.ejercicioId).filter(x => !ids.has(x.id) && ordenCron(x, r) < 0).at(-1) || null;
+  let vol = 0, volAhora = 0, volAntes = 0, series = 0;
+  const filas = regs.slice().sort(ordenCron).map(r => {
+    const m = metricas(r), prev = anterior(r), mp = prev && metricas(prev);
+    vol += m.vol; series += m.series;
+    let cmp = '<small class="nuevo">Primera vez</small>';
+    if (mp) {
+      const [a, b] = m.vol && mp.vol ? [m.vol, mp.vol] : [m.reps, mp.reps];   // sin peso: compara reps
+      if (m.vol && mp.vol) { volAhora += a; volAntes += b; }
+      const pct = b ? Math.round((a - b) / b * 100) : 0;
+      cmp = `<small class="${pct > 0 ? 'sube' : pct < 0 ? 'baja' : ''}">${pct > 0 ? '▲ +' : pct < 0 ? '▼ −' : '= '}${pct ? `${Math.abs(pct)} %` : 'igual'}</small>`;
+    }
+    return `<li><div><b>${esc(ejercicio(r.ejercicioId).nombre)}</b><span>${esc(resumenSeries(r))}</span></div>${cmp}</li>`;
+  });
+  const min = inicio ? Math.round((Date.now() - new Date(inicio)) / 60000) : 0;
+  const duracion = min > 0 && min < 300 ? (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${pad(min % 60)}`) : '';
+  const pctTotal = volAntes ? Math.round((volAhora - volAntes) / volAntes * 100) : null;
+  const logros = regs.filter(r => records().prs[r.id]).map(r => ({ nombre: ejercicio(r.ejercicioId).nombre, prs: records().prs[r.id] }));
+  const c = document.createElement('div');
+  c.className = 'celebra';
+  c.innerHTML = `<div class="caja resumen" role="dialog" aria-label="${esc(titulo)}">
+    <h2>${esc(titulo)}</h2><p>${esc(sub)}</p>
+    <div class="tiles">${duracion ? tile('Duración', duracion) : ''}${tile('Series', series)}${vol ? tile('Volumen', fmtVol(vol), pctTotal == null ? '' : pctTotal ? `${pctTotal > 0 ? '+' : '−'}${Math.abs(pctTotal)} % vs. última` : 'Igual que la última') : ''}</div>
+    ${logros.length ? `<ul class="logros">${logros.map(l => `<li><span class="copa">${I.copa}</span><div><b>Récord en ${esc(l.nombre)}</b>${l.prs.map(p => `<small>${NOMBRE_METRICA[p.k]}: <b>${FMT_METRICA[p.k](p.valor)}</b> (antes ${FMT_METRICA[p.k](p.antes)})</small>`).join('')}</div></li>`).join('')}</ul>` : ''}
+    <ul class="ejs">${filas.join('')}</ul>
+    <p class="nota">▲▼ = volumen frente a la última vez que hiciste cada ejercicio</p>
+    <button class="btn primario ancho" type="button">${logros.length ? '¡A por más!' : 'Hecho'}</button></div>`;
+  c.onclick = ev => { if (ev.target === c || ev.target.closest('button')) c.remove(); };
+  document.body.append(c);
+}
+
 /* ---------- Inicio ---------- */
 function vistaInicio() {
   const h = hoyISO(), lunes = lunesDe(h);
@@ -804,30 +855,37 @@ const Descanso = {
 
 /* ---------- Editor de series (registro y rutinas) ---------- */
 /**
- * est = { series: [{r, kg, c, hecha}], previas: [{r, kg, c}], corporal(), fecha() }
+ * est = { series: [{r, kg, c, rir, hecha}], previas: [{r, kg, c, rir}], ejId(), corporal(), fecha(), sinAvisos }
  *   previas = última vez, se muestran como pista
  *   corporal() = el ejercicio suma el peso corporal: cada serie tiene la casilla «PC» (c), marcada por defecto,
  *   y entonces kg son los kilos extra (pueden ser negativos, p. ej. máquina con ayuda)
- * Al marcar ✓ una serie vacía se rellena con la pista y empieza el descanso.
+ *   rir = fallo (0) o repeticiones en la recámara; si no se ha tocado sale el de por defecto del ejercicio (rirInicial)
+ * Al marcar ✓ una serie vacía se rellena con la pista, empieza el descanso y se avisa si es récord.
  */
 const conPC = s => s.c ?? true;   // en ejercicios con peso corporal, la casilla viene marcada salvo que se quite
 function editorSeries(el, est, alCambiar = () => {}) {
   const pista = i => est.previas?.[i] || est.previas?.at(-1) || null;
+  const rirDe = (s, i) => s.rir ?? rirInicial(est.ejId?.(), est.previas, i);
+  let abierto = -1;   // serie con el selector de fallo/recámara desplegado
   function pintar() {
     const corp = !!est.corporal?.();
     const pc = corp ? pesoCorporalEn(est.fecha?.() || hoyISO()) : null;
     const infoPC = !corp ? '' : pc
       ? `<p class="nota pc-info">${I.persona} Peso corporal: <b>${fmtKg(pc.kg)}</b> ${pc.fecha === (est.fecha?.() || hoyISO()) ? 'de ese día' : `(del ${fechaCorta(pc.fecha)}, el más cercano)`}. Con <b>PC</b> marcado, los kg son extra (en negativo si es con ayuda).</p>`
       : `<p class="nota pc-info">${I.persona} No tienes ningún peso registrado: <a href="#/peso">apúntalo en «Peso»</a> para sumarlo. Con <b>PC</b> marcado, los kg son extra.</p>`;
-    el.innerHTML = `${infoPC}<div class="card series ${corp ? 'corp' : ''}"><div class="serie-cab"><span>#</span><span>Reps</span><span></span>${corp ? '<span>PC</span>' : ''}<span>${corp ? 'Kg extra' : 'Kg'}</span><span>Hecha</span><span></span></div>
-      ${est.series.map((s, i) => { const p = pista(i); const c = corp && conPC(s); return `<div class="serie ${s.hecha ? 'hecha' : ''}">
+    el.innerHTML = `${infoPC}<div class="card series ${corp ? 'corp' : ''}"><div class="serie-cab"><span>#</span><span>Reps</span><span></span>${corp ? '<span>PC</span>' : ''}<span>${corp ? 'Kg extra' : 'Kg'}</span><span>Fallo</span><span>Hecha</span><span></span></div>
+      ${est.series.map((s, i) => { const p = pista(i); const c = corp && conPC(s); const rir = rirDe(s, i); return `<div class="serie ${s.hecha ? 'hecha' : ''}">
         <span class="num">${i + 1}</span>
         <input data-r="${i}" inputmode="numeric" placeholder="${p ? p.r : '10'}" value="${s.r ?? ''}" aria-label="Repeticiones serie ${i + 1}">
         <span class="x">×</span>
         ${corp ? `<button type="button" class="pc" data-pc="${i}" aria-pressed="${c}" aria-label="Sumar peso corporal en la serie ${i + 1}">PC</button>` : ''}
         <input data-kg="${i}" inputmode="decimal" placeholder="${c ? (p && p.kg ? aInputNum(p.kg) : '+0') : p && p.kg ? aInputNum(p.kg) : '—'}" value="${aInputNum(s.kg)}" aria-label="${c ? 'Kilos extra' : 'Kilos'} serie ${i + 1}">
+        <button type="button" class="rir ${rir ? '' : 'fallo'}" data-rir="${i}" aria-expanded="${abierto === i}" aria-label="Serie ${i + 1}: ${rir ? `${rir} en la recámara` : 'al fallo'}. Cambiar">${rir ? `+${rir}` : 'Fallo'}</button>
         <button type="button" class="check" data-hecha="${i}" aria-pressed="${!!s.hecha}" aria-label="Serie ${i + 1} hecha: empezar descanso">${I.check}</button>
-        <button class="icon-btn" type="button" data-quitar="${i}" aria-label="Quitar serie ${i + 1}" ${est.series.length < 2 ? 'disabled style="opacity:.25"' : ''}>${I.x}</button></div>`; }).join('')}</div>
+        <button class="icon-btn" type="button" data-quitar="${i}" aria-label="Quitar serie ${i + 1}" ${est.series.length < 2 ? 'disabled style="opacity:.25"' : ''}>${I.x}</button></div>
+        ${abierto === i ? `<div class="rir-sel" role="group" aria-label="Serie ${i + 1}: ¿al fallo o cuántas guardaste?">
+          ${OPCIONES_RIR.map(n => `<button type="button" class="chip ${n === rir ? 'on' : ''}" data-rir-valor="${n}">${n ? `${n}${n === 5 ? '+' : ''}` : 'Al fallo'}</button>`).join('')}
+          <small>en la recámara</small></div>` : ''}`; }).join('')}</div>
       <div class="contador">
         <button class="btn" type="button" data-menos aria-label="Quitar serie">−</button>
         <span class="n">${est.series.length} serie${est.series.length === 1 ? '' : 's'}</span>
@@ -852,22 +910,58 @@ function editorSeries(el, est, alCambiar = () => {}) {
           if (s.c === undefined && p.c !== undefined) s.c = p.c;   // misma casilla PC que la última vez
         }
         Descanso.empezar(est.descanso?.());
+        recordEnVivo(est);
       }
-    } else if (b.dataset.pc) { const s = est.series[+b.dataset.pc]; s.c = !conPC(s); }
-    else if (b.dataset.quitar && est.series.length > 1) est.series.splice(+b.dataset.quitar, 1);
-    else if ('mas' in b.dataset) { const u = est.series.at(-1); est.series.push({ r: u?.r ?? '', kg: u?.kg ?? '', c: u?.c, hecha: false }); }
-    else if ('menos' in b.dataset && est.series.length > 1) est.series.pop();
+    } else if (b.dataset.rir) { const i = +b.dataset.rir; abierto = abierto === i ? -1 : i; pintar(); return; }
+    else if (b.dataset.rirValor) { est.series[abierto].rir = +b.dataset.rirValor; abierto = -1; }
+    else if (b.dataset.pc) { const s = est.series[+b.dataset.pc]; s.c = !conPC(s); }
+    else if (b.dataset.quitar && est.series.length > 1) { est.series.splice(+b.dataset.quitar, 1); abierto = -1; }
+    else if ('mas' in b.dataset) { const u = est.series.at(-1); est.series.push({ r: u?.r ?? '', kg: u?.kg ?? '', c: u?.c, rir: u?.rir, hecha: false }); }
+    else if ('menos' in b.dataset && est.series.length > 1) { est.series.pop(); abierto = -1; }
     else return;
     pintar(); alCambiar();
   };
   pintar();
 }
 
+/** Al marcar ✓: si lo hecho hasta ahora en este ejercicio supera un récord, avisa al momento (una vez por métrica). */
+function recordEnVivo(est) {
+  const ejId = est.ejId?.();
+  if (!ejId || est.sinAvisos) return;
+  const rec = records().porEj[ejId];
+  if (!rec || !rec.n) return;   // la primera vez no hay récord que batir
+  const corp = !!ejercicio(ejId).corporal;
+  const hechas = est.series.filter(s => s.hecha).map(s => {
+    const c = corp && conPC(s);
+    return { r: parseInt(s.r, 10) || 0, kg: (c ? aNumSigno(s.kg) : aNum(s.kg)) || 0, c };
+  });
+  const m = metricas({ series: hechas, fecha: est.fecha?.() || hoyISO() });
+  const avisados = est.avisados ||= [];
+  const nuevos = [];
+  for (const k of m.pesoMax ? ['pesoMax', 'rm', 'vol'] : ['repsMax']) {
+    if (rec.mejor[k] > 0 && m[k] > rec.mejor[k] + 1e-9 && !avisados.includes(k)) { avisados.push(k); nuevos.push({ k, valor: m[k], antes: rec.mejor[k] }); }
+  }
+  if (nuevos.length) avisoRecord(ejercicio(ejId).nombre, nuevos);
+}
+function avisoRecord(nombre, prs) {
+  document.querySelector('.aviso-record')?.remove();
+  const d = document.createElement('div');
+  d.className = 'aviso-record';
+  d.setAttribute('role', 'status');
+  d.innerHTML = `<span class="copa">${I.copa}</span><div><b>¡Récord en ${esc(nombre)}!</b>
+    ${prs.map(p => `<small>${NOMBRE_METRICA[p.k]}: ${FMT_METRICA[p.k](p.valor)} <i>(antes ${FMT_METRICA[p.k](p.antes)})</i></small>`).join('')}</div>`;
+  d.onclick = () => d.remove();
+  document.body.append(d);
+  try { navigator.vibrate?.([60, 40, 120]); } catch { /* sin vibración */ }
+  setTimeout(() => d.remove(), 5000);
+}
+
 /** Valida y convierte las series. soloUsadas: solo las marcadas ✓ o con reps escritas.
- *  corporal: el ejercicio suma el peso corporal (se guarda c: true/false en cada serie). */
-function limpiarSeries(series, soloUsadas, corporal) {
+ *  corporal: el ejercicio suma el peso corporal (se guarda c: true/false en cada serie).
+ *  rirDe(s, i): fallo/recámara de cada serie (se guarda como rir). */
+function limpiarSeries(series, soloUsadas, corporal, rirDe = s => s.rir ?? 0) {
   const out = [];
-  for (const s of series) {
+  for (const [i, s] of series.entries()) {
     const rTxt = String(s.r ?? '').trim(), kTxt = String(s.kg ?? '').trim();
     if (soloUsadas && !s.hecha && !rTxt) continue;
     if (!rTxt && !kTxt) continue;
@@ -879,11 +973,67 @@ function limpiarSeries(series, soloUsadas, corporal) {
       return { error: !c && /^\s*[-−–]/.test(kTxt) ? 'Los kilos negativos solo valen con «PC» marcado (peso corporal con ayuda).'
         : 'Revisa el peso de las series (p. ej. 22,5).' };
     }
-    out.push(corporal ? { r, kg, c } : { r, kg });
+    const rir = rirDe(s, i);
+    out.push(corporal ? { r, kg, c, rir } : { r, kg, rir });
   }
   return { series: out };
 }
 const ultimoDe = (ejId, excluir) => entrenosDe(ejId).filter(x => x.id !== excluir).at(-1) || null;
+
+/* ---------- Sugerencia de progresión (doble progresión) ----------
+ * Con un rango de reps en el ejercicio (p. ej. 8–12) y mirando el peso «de trabajo» de la última vez
+ * (el que más series tuvo; si empatan, el mayor): mientras no llegues al máximo en todas esas series,
+ * mantén el peso e intenta una rep más; cuando llegues (o te sobren 3+ en la recámara), sube.
+ * Si con ese peso no llegaste al mínimo yendo al fallo, baja. La sugerencia es el mismo peso para todas las series. */
+function sugerencia(ejId, prev) {
+  const a = ajustesDe(ejId);
+  if (!prev?.series.length || !(a.min > 0) || !(a.max >= a.min)) return null;
+  const inc = a.inc > 0 ? a.inc : 2.5;
+  const ss = prev.series;
+  const clave = x => `${x.c ? 1 : 0}:${x.kg || 0}`;
+  const grupos = {};
+  for (const x of ss) (grupos[clave(x)] ||= []).push(x);
+  const trabajo = Object.values(grupos).sort((g, h) => h.length - g.length || (h[0].kg || 0) - (g[0].kg || 0))[0];
+  const base = trabajo[0].kg || 0, c = !!trabajo[0].c;
+  const sobradas = trabajo.every(x => x.rir != null && x.rir >= 3);
+  const dentro = r => Math.min(a.max, Math.max(a.min, r));
+  let tipo, kg = base, reps, motivo;
+  if (trabajo.every(x => x.r >= a.max)) {
+    tipo = 'subir'; kg = base + inc; reps = () => a.min;
+    motivo = `Llegaste a ${a.max} reps en ${trabajo.length > 1 ? 'todas las series' : 'la serie'} con ${textoKg({ kg: base, c })} kg.`;
+  } else if (sobradas && trabajo.every(x => x.r >= a.min)) {
+    tipo = 'subir'; kg = base + inc; reps = () => a.min;
+    motivo = 'Te sobraban 3 o más reps en la recámara.';
+  } else if (trabajo[0].r < a.min && (trabajo[0].rir ?? 0) === 0 && (c || base > 0)) {
+    tipo = 'bajar'; kg = c ? base - inc : Math.max(0, base - inc); reps = () => a.min;
+    motivo = `Con ${textoKg({ kg: base, c })} kg no llegaste a ${a.min} reps.`;
+  } else {
+    tipo = 'mantener'; reps = x => dentro(clave(x) === clave(trabajo[0]) ? x.r + 1 : x.r);
+    motivo = `Mismo peso y una rep más por serie, hasta llegar a ${a.max}.`;
+  }
+  kg = Math.round(kg * 100) / 100;
+  const series = ss.map(x => ({ r: reps(x), kg, c: trabajo[0].c }));
+  const rs = series.map(x => x.r);
+  const repsTxt = rs.every(r => r === rs[0]) ? `${rs.length} × ${rs[0]}` : `${rs.join(', ')} reps`;
+  const titulo = { subir: 'Sube a', bajar: 'Baja a', mantener: 'Mantén' }[tipo];
+  return { tipo, series, motivo, texto: `${titulo} ${textoKg({ kg, c })} kg · ${repsTxt}` };
+}
+const htmlSugerencia = (ejId, prev) => {
+  const sug = sugerencia(ejId, prev);
+  if (!sug) return prev && !ajustesDe(ejId).min ? `<a class="sug-config" href="#/ejercicio/${ejId}">Pon un rango de reps al ejercicio y te sugeriré cuándo subir peso</a>` : '';
+  return `<div class="sugerencia ${sug.tipo}"><div><b>${I.progreso} ${esc(sug.texto)}</b><small>${esc(sug.motivo)}</small></div>
+    <button class="btn peq" type="button" data-aplicar-sug="${ejId}">Aplicar</button></div>`;
+};
+/** Pone en las series sin hacer el peso y las reps sugeridos */
+function aplicarSugerencia(est, ejId, prev) {
+  const sug = sugerencia(ejId, prev);
+  if (!sug) return;
+  sug.series.forEach((x, i) => {
+    const s = est.series[i] || (est.series[i] = { r: '', kg: '', hecha: false });
+    if (s.hecha) return;
+    s.r = x.r; s.kg = x.kg; if (x.c !== undefined) s.c = x.c;
+  });
+}
 
 /* ---------- Registrar / editar entreno ---------- */
 let registroFecha = null, registroCat = '';
@@ -894,8 +1044,10 @@ function vistaRegistrar(e) {
   let ejSel = e?.ejercicioId || borrador?.ejSel || '';
   let catFiltro = ejSel ? ejercicio(ejSel).categoriaId : (borrador?.catFiltro ?? registroCat);
   const est = {
-    series: e ? e.series.map(s => ({ r: s.r, kg: s.kg, c: s.c, hecha: false })) : borrador?.series || [{ r: '', kg: '', hecha: false }],
+    series: e ? e.series.map(s => ({ r: s.r, kg: s.kg, c: s.c, rir: s.rir, hecha: false })) : borrador?.series || [{ r: '', kg: '', hecha: false }],
     previas: null,
+    ejId: () => ejSel,
+    sinAvisos: !!e,   // al editar un entreno ya guardado, sus récords ya cuentan
     descanso: () => (ejSel ? descansoDe(ejSel) : undefined),
     corporal: () => !!(ejSel && ejercicio(ejSel).corporal),
     fecha: () => $('#f')?.fecha.value || hoyISO(),
@@ -920,6 +1072,7 @@ function vistaRegistrar(e) {
             <button class="btn primario peq" type="button" id="ne-crear">Crear y elegir</button>
           </div>
           <div class="ultima" id="ultima" hidden></div>
+          <div id="sug"></div>
         </fieldset>
         <fieldset><legend>Series <span id="desc-info" style="font-weight:500;color:var(--muted)"></span></legend>
           <div id="editor"></div>
@@ -956,6 +1109,7 @@ function vistaRegistrar(e) {
         $('#desc-info').textContent = ejSel ? `· descanso ${fmtSeg(descansoDe(ejSel))}` : '';
         $('#ultima').hidden = !prev;
         if (prev) $('#ultima').innerHTML = `Última vez (${haceDias(prev.fecha)}): <b>${esc(resumenSeries(prev))}</b>`;
+        $('#sug').innerHTML = ejSel && !e ? htmlSugerencia(ejSel, prev) : '';
         est.previas = prev ? prev.series : null;
         return prev;
       }
@@ -970,6 +1124,11 @@ function vistaRegistrar(e) {
         if (prev && !tocado) est.series = prev.series.map(s => ({ r: s.r, kg: s.kg, c: s.c, hecha: false }));
         pintarEditor();
         if (!e) guardarLocal('borrador', { fecha: f.fecha.value, ejSel, catFiltro, series: est.series, nota: f.nota.value });
+      };
+      $('#sug').onclick = ev => {
+        if (!ev.target.closest('[data-aplicar-sug]')) return;
+        aplicarSugerencia(est, ejSel, ultimoDe(ejSel));
+        pintarEditor(); guardarBorrador(); toast('Sugerencia aplicada');
       };
       f.fecha.onchange = () => { guardarBorrador(); pintarEditor(); };
       f.nota.oninput = guardarBorrador;
@@ -999,7 +1158,7 @@ function vistaRegistrar(e) {
         const fecha = f.fecha.value;
         if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return fallo('Elige una fecha.');
         if (!ejSel) return fallo('Elige un ejercicio.');
-        const res = limpiarSeries(est.series, false, est.corporal());
+        const res = limpiarSeries(est.series, false, est.corporal(), (s, i) => s.rir ?? rirInicial(ejSel, est.previas, i));
         if (res.error) return fallo(res.error);
         if (!res.series.length) return fallo('Añade al menos una serie con repeticiones.');
         const reg = { id: e?.id || uid(), ejercicioId: ejSel, fecha, series: res.series, nota: f.nota.value.trim(), creado: e?.creado || ahora(), borrado: false };
@@ -1007,9 +1166,13 @@ function vistaRegistrar(e) {
         if (!e) guardarLocal('borrador', null);
         const prs = records().prs[reg.id];
         registroFecha = fecha; registroCat = catFiltro;
-        if (accion === 'otro') { toast('Guardado'); render(); }
-        else { toast(e ? 'Entreno actualizado' : 'Entreno guardado'); location.replace(e ? '#/historial' : '#/'); }
-        if (prs) celebrar([{ nombre: ejercicio(ejSel).nombre, prs }]);
+        if (accion === 'otro') { toast('Guardado'); render(); if (prs) celebrar([{ nombre: ejercicio(ejSel).nombre, prs }]); return; }
+        toast(e ? 'Entreno actualizado' : 'Entreno guardado');
+        location.replace(e ? '#/historial' : '#/');
+        // Al terminar: si ese día hay varios ejercicios, resumen del día; si no, solo los récords
+        const delDia = entrenos().filter(x => x.fecha === fecha);
+        if (!e && delDia.length > 1) mostrarResumen({ titulo: 'Entreno terminado', sub: etiquetaDia(fecha), regs: delDia });
+        else if (prs) celebrar([{ nombre: ejercicio(ejSel).nombre, prs }]);
       };
       pintarCats(); pintarUltima(); pintarEditor();
     },
@@ -1019,7 +1182,7 @@ function vistaRegistrar(e) {
 /* ---------- Rutinas: sesión guiada ---------- */
 function nuevaSesion(rut) {
   return {
-    rutinaId: rut.id, fecha: hoyISO(),
+    rutinaId: rut.id, fecha: hoyISO(), inicio: ahora(),
     items: rut.ejercicios.filter(id => S.ejercicios[id] && !S.ejercicios[id].borrado).map(id => {
       const prev = ultimoDe(id);
       const n = prev ? prev.series.length : 3;
@@ -1043,6 +1206,7 @@ function vistaSesion(rut) {
           return `<section class="card pad ejer" style="--cat:${colorEj(it.ejercicioId)}">
             <h3><i class="punto"></i>${esc(ejercicio(it.ejercicioId).nombre)}<span style="margin-left:auto;font-size:13px;font-weight:500;color:var(--muted)">${I.reloj.replace('class="ico"', 'width="14" height="14" style="vertical-align:-2px"')} ${fmtSeg(descansoDe(it.ejercicioId))}</span></h3>
             ${prev ? `<p class="nota" style="padding:0">Última vez (${haceDias(prev.fecha)}): <b>${esc(resumenSeries(prev))}</b></p>` : '<p class="nota" style="padding:0">Primera vez con este ejercicio</p>'}
+            ${htmlSugerencia(it.ejercicioId, prev)}
             <div data-editor="${i}"></div></section>`;
         }).join('') || '<div class="vacio">Esta rutina no tiene ejercicios. Edítala desde «Ejercicios».</div>'}
         <p class="err" id="err" hidden></p>
@@ -1057,10 +1221,13 @@ function vistaSesion(rut) {
       const f = $('#f');
       ses.items.forEach((it, i) => {
         const prev = ultimoDe(it.ejercicioId);
-        editorSeries($(`[data-editor="${i}"]`), Object.assign(it, {
+        const caja = $(`[data-editor="${i}"]`);
+        editorSeries(caja, Object.assign(it, {
           previas: prev ? prev.series : null, descanso: () => descansoDe(it.ejercicioId),
-          corporal: () => !!ejercicio(it.ejercicioId).corporal, fecha: () => ses.fecha,
+          corporal: () => !!ejercicio(it.ejercicioId).corporal, fecha: () => ses.fecha, ejId: () => it.ejercicioId,
         }), guardar);
+        const btn = caja.parentElement.querySelector('[data-aplicar-sug]');
+        if (btn) btn.onclick = () => { aplicarSugerencia(it, it.ejercicioId, prev); editorSeries(caja, it, guardar); guardar(); toast('Sugerencia aplicada'); };
       });
       f.fecha.onchange = () => { ses.fecha = f.fecha.value; guardar(); render(); };
       $('#descartar').onclick = () => {
@@ -1074,7 +1241,7 @@ function vistaSesion(rut) {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(ses.fecha)) return fallo('Elige una fecha.');
         const regs = [];
         for (const it of ses.items) {
-          const res = limpiarSeries(it.series, true, !!ejercicio(it.ejercicioId).corporal);
+          const res = limpiarSeries(it.series, true, !!ejercicio(it.ejercicioId).corporal, (s, i) => s.rir ?? rirInicial(it.ejercicioId, it.previas, i));
           if (res.error) return fallo(`${ejercicio(it.ejercicioId).nombre}: ${res.error}`);
           if (res.series.length) regs.push({ ejercicioId: it.ejercicioId, series: res.series });
         }
@@ -1089,8 +1256,7 @@ function vistaSesion(rut) {
         Descanso.parar();
         toast(`Entreno guardado: ${regs.length} ejercicio${regs.length > 1 ? 's' : ''}`);
         location.replace('#/');
-        const logros = ids.filter(r => records().prs[r.id]).map(r => ({ nombre: ejercicio(r.ejercicioId).nombre, prs: records().prs[r.id] }));
-        if (logros.length) celebrar(logros);
+        mostrarResumen({ titulo: 'Entreno terminado', sub: `${rut.nombre} · ${etiquetaDia(ses.fecha)}`, regs: ids, inicio: ses.inicio });
       };
     },
   };
@@ -1555,6 +1721,7 @@ function vistaFormCategoria(c) {
 
 function vistaFormEjercicio(x) {
   const cats = categorias();
+  const aj = x ? ajustesDe(x.id) : {};
   const html = `
     ${cabecera(x ? 'Editar ejercicio' : 'Nuevo ejercicio', { atras: '#/ejercicios' })}
     <main class="wrap"><form id="f" novalidate>
@@ -1566,6 +1733,15 @@ function vistaFormEjercicio(x) {
         <p class="nota" id="desc-hereda"></p></fieldset>
       <label class="interruptor"><input type="checkbox" name="corporal" ${x?.corporal ? 'checked' : ''}>
         <span><b>Añadir peso corporal</b><br><small>Para dominadas, fondos… Cada serie tendrá la casilla «PC» (marcada por defecto) que suma tu peso de ese día, o el más cercano. Los kg que escribas serán extra, y en negativo si usas máquina con ayuda.</small></span></label>
+      <fieldset><legend>Fallo o recámara, por defecto</legend>
+        <div class="chips" id="sel-rir">${[[0, 'Al fallo'], [1, '1 en recámara'], [2, '2'], [3, '3'], [4, '4'], ['u', 'Lo de la última vez']].map(([v, t]) =>
+          `<button type="button" class="chip ${String(aj.rir ?? 0) === String(v) ? 'on' : ''}" data-v="${v}">${t}</button>`).join('')}</div>
+        <p class="nota">Lo que sale marcado en cada serie nueva. Siempre puedes cambiarlo serie a serie.</p></fieldset>
+      <fieldset><legend>Sugerencias de progresión</legend>
+        <div class="rango"><label>Reps de <input name="min" inputmode="numeric" value="${aj.min || ''}" placeholder="8"></label>
+          <label>a <input name="max" inputmode="numeric" value="${aj.max || ''}" placeholder="12"></label>
+          <label>subir de <input name="inc" inputmode="decimal" value="${aInputNum(aj.inc)}" placeholder="2,5"> kg</label></div>
+        <p class="nota">Cuando llegues al máximo de reps en todas las series (o te sobren 3 o más en la recámara), te sugerirá subir de peso. Déjalo vacío si no quieres sugerencias.</p></fieldset>
       <p class="err" id="err" hidden></p>
       <button class="btn primario ancho" type="submit" ${cats.length ? '' : 'disabled'}>${x ? 'Guardar' : 'Crear ejercicio'}</button>
       ${x ? '<button class="btn peligro ancho" type="button" id="borrar">Borrar ejercicio</button>' : ''}
@@ -1582,12 +1758,26 @@ function vistaFormEjercicio(x) {
         $('#desc-hereda').textContent = `«Como su categoría» = ${fmtSeg(c.descanso || general)}${c.descanso ? ` (${c.nombre})` : ' (el general de Ajustes)'}.`;
       };
       bindSelectorDescanso(s => { descanso = s; });
+      let rir = aj.rir ?? 0;
+      $('#sel-rir').onclick = ev => {
+        const b = ev.target.closest('[data-v]');
+        if (!b) return;
+        rir = b.dataset.v === 'u' ? 'u' : +b.dataset.v;
+        $$('#sel-rir .chip').forEach(c => c.classList.toggle('on', c === b));
+      };
       if (f.cat) { f.cat.onchange = explicar; explicar(); }
       f.onsubmit = ev => {
         ev.preventDefault();
+        const fallo = m => { $('#err').textContent = m; $('#err').hidden = false; };
         const nombre = f.nombre.value.trim();
-        if (!nombre) { $('#err').textContent = 'Ponle un nombre.'; $('#err').hidden = false; return; }
-        marcar('ejercicios', { id: x?.id || uid(), nombre, categoriaId: f.cat.value, descanso, corporal: f.corporal.checked ? 1 : 0, creado: x?.creado || ahora(), borrado: false });
+        if (!nombre) return fallo('Ponle un nombre.');
+        const ent = n => { const t = f[n].value.trim(); return !t ? 0 : /^\d+$/.test(t) ? +t : NaN; };
+        const min = ent('min'), max = ent('max'), inc = f.inc.value.trim() ? aNum(f.inc.value) : 0;
+        if (Number.isNaN(min) || Number.isNaN(max)) return fallo('El rango de reps tiene que ser de números enteros (p. ej. 8 a 12).');
+        if (!!min !== !!max || (min && max < min)) return fallo('Pon las dos reps del rango, la segunda igual o mayor (p. ej. 8 a 12).');
+        if (inc == null || inc < 0) return fallo('Revisa cuánto subir de peso (p. ej. 2,5).');
+        const ajustes = { rir, ...(min ? { min, max } : {}), ...(inc ? { inc } : {}) };
+        marcar('ejercicios', { ...(x || {}), id: x?.id || uid(), nombre, categoriaId: f.cat.value, descanso, corporal: f.corporal.checked ? 1 : 0, ajustes, creado: x?.creado || ahora(), borrado: false });
         toast(x ? 'Ejercicio guardado' : 'Ejercicio creado');
         location.replace('#/ejercicios');
       };
@@ -1627,12 +1817,12 @@ const Copia = {
     guardarLocal('exportado', ahora());
   },
   series() {
-    const filas = [['Fecha', 'Categoría', 'Ejercicio', 'Serie', 'Reps', 'Kg (total)', 'Peso corporal', 'Kg extra', 'Volumen (kg)', 'Nota']];
+    const filas = [['Fecha', 'Categoría', 'Ejercicio', 'Serie', 'Reps', 'Kg (total)', 'Peso corporal', 'Kg extra', 'Volumen (kg)', 'En recámara (0 = fallo)', 'Nota']];
     for (const e of entrenos().sort(ordenCron)) {
       const ej = ejercicio(e.ejercicioId);
       e.series.forEach((s, i) => {
         const kg = Math.max(0, cargaDe(s, e.fecha)), pc = s.c ? pesoCorporalEn(e.fecha)?.kg ?? '' : '';
-        filas.push([e.fecha, categoria(ej.categoriaId).nombre, ej.nombre, i + 1, s.r, kg, pc, s.c ? s.kg || 0 : '', s.r * kg, i ? '' : e.nota || '']);
+        filas.push([e.fecha, categoria(ej.categoriaId).nombre, ej.nombre, i + 1, s.r, kg, pc, s.c ? s.kg || 0 : '', s.r * kg, s.rir ?? '', i ? '' : e.nota || '']);
       });
     }
     descargar(`entreno-series-${hoyISO()}.csv`, aCSV(filas), 'text/csv;charset=utf-8');
