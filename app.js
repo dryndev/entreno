@@ -446,16 +446,18 @@ function graficoLinea({ puntos, color = 'var(--c1)', fmtY = fmtN, cero = false, 
 
 /**
  * Varias líneas en el mismo eje de tiempo. lineas: [{id, nombre, color, discontinua?, puntos:[{x, y, tip}]}]
- * y = % de cambio (las líneas se comparan entre sí aunque midan cosas distintas).
+ * modo 'pct': y = % de cambio (las líneas se comparan entre sí aunque midan cosas distintas); p.pct siempre es el %.
+ * modo 'kg': y = kilos (todas las líneas en la misma unidad, un solo eje).
  */
-function graficoVarias({ lineas, desde, hasta, alto = 230, nombre = '' }) {
+function graficoVarias({ lineas, desde, hasta, alto = 230, nombre = '', modo = 'pct' }) {
   const conDatos = lineas.filter(l => l.puntos.length);
   if (!conDatos.length) return sinDatos('Elige abajo qué quieres ver. Cada ejercicio necesita al menos un registro en el periodo.');
   const W = 340, H = alto, L = 40, R = 12, T = 12, B = 24;
   let x0 = deISO(desde).getTime(), x1 = deISO(hasta).getTime();
   if (x0 === x1) { x0 -= 3 * 864e5; x1 += 3 * 864e5; }
   const ys = conDatos.flatMap(l => l.puntos.map(p => p.y));
-  const { lo, hi, ticks } = escala(Math.min(0, ...ys), Math.max(0, ...ys));
+  const pct = modo === 'pct';
+  const { lo, hi, ticks } = pct ? escala(Math.min(0, ...ys), Math.max(0, ...ys)) : escala(Math.min(...ys), Math.max(...ys));
   const sx = f => L + (deISO(f).getTime() - x0) / (x1 - x0) * (W - L - R);
   const sy = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
   const fmtPct = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${NF1.format(Math.abs(v))} %`;
@@ -467,10 +469,11 @@ function graficoVarias({ lineas, desde, hasta, alto = 230, nombre = '' }) {
     return `<g class="serie-l">${pts.length > 1 ? `<path class="linea ${l.discontinua ? 'disc' : ''}" d="${d}" style="stroke:${l.color}"/>` : ''}
       ${pts.map((p, i) => (marcas || i === pts.length - 1 ? `<circle class="marca" cx="${p.cx}" cy="${p.cy}" r="${pts.length > 1 ? 3.5 : 4.5}" style="fill:${l.color}"/>` : '')).join('')}</g>`;
   }).join('');
-  const hits = conDatos.flatMap(l => l.puntos.map(p => `<circle class="hit" cx="${sx(p.x)}" cy="${sy(p.y)}" r="12" data-cx="${sx(p.x)}" data-tip="${esc(`${l.nombre} · ${fechaCorta(p.x, true)}\n${p.tip} (${fmtPct(p.y)})`)}"/>`)).join('');
+  const hits = conDatos.flatMap(l => l.puntos.map(p => `<circle class="hit" cx="${sx(p.x)}" cy="${sy(p.y)}" r="12" data-cx="${sx(p.x)}" data-tip="${esc(`${l.nombre} · ${fechaCorta(p.x, true)}\n${p.tip} (${fmtPct(p.pct)})`)}"/>`)).join('');
   return `<div class="grafico"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(nombre)}">
-    ${ticks.map(v => `<line class="${v === 0 ? 'baseline' : 'grid'}" x1="${L}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}"/>
-      <text class="eje" x="${L - 6}" y="${sy(v) + 3.5}" text-anchor="end">${v > 0 ? '+' : v < 0 ? '−' : ''}${NF1.format(Math.abs(v))}%</text>`).join('')}
+    ${ticks.map(v => `<line class="${pct && v === 0 ? 'baseline' : 'grid'}" x1="${L}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}"/>
+      <text class="eje" x="${L - 6}" y="${sy(v) + 3.5}" text-anchor="end">${pct ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${NF1.format(Math.abs(v))}%` : fmtEje(v)}</text>`).join('')}
+    ${pct ? '' : `<text class="eje" x="${L - 6}" y="${T - 2}" text-anchor="end">kg</text>`}
     ${meses.map((f, i) => `<text class="eje" x="${sx(f)}" y="${H - 6}" text-anchor="${['start', 'middle', 'end'][i]}">${fechaCorta(f)}</text>`).join('')}
     <line class="cruz" y1="${T}" y2="${H - B}" x1="0" x2="0" visibility="hidden"/>
     ${cuerpo}${hits}
@@ -1494,7 +1497,7 @@ function estadoCombo() {
     const cuenta = {};
     for (const e of entrenos()) cuenta[e.ejercicioId] = (cuenta[e.ejercicioId] || 0) + 1;
     const top = Object.keys(cuenta).sort((a, b) => cuenta[b] - cuenta[a]).slice(0, 3);
-    st = { metrica: 'rm', sel: {} };
+    st = { metrica: 'rm', modo: 'pct', sel: {} };
     if (pesos().length) st.sel[COMBO_PESO] = 0;
     top.forEach((id, i) => { st.sel[id] = i + 1; });
   }
@@ -1503,14 +1506,16 @@ function estadoCombo() {
 }
 // Colores fijos por elección: el peso, gris oscuro y discontinuo; los ejercicios, la paleta en orden (máx. 8)
 const colorCombo = (id, i) => (id === COMBO_PESO ? 'var(--text)' : `var(--c${i})`);
-function lineaCombo(id, metrica, r) {
+function lineaCombo(id, metrica, r, modo = 'pct') {
+  const punto = (x, v, base, tip) => { const pct = (v - base) / base * 100; return { x, y: modo === 'kg' ? v : pct, pct, tip }; };
   if (id === COMBO_PESO) {
     const ps = pesos().filter(p => p.fecha >= r.desde && p.fecha <= r.hasta);
     if (!ps.length) return [];
-    return ps.map(p => ({ x: p.fecha, y: (p.kg - ps[0].kg) / ps[0].kg * 100, tip: fmtKg(p.kg) }));
+    return ps.map(p => punto(p.fecha, p.kg, ps[0].kg, fmtKg(p.kg)));
   }
   const ms = enRango(entrenosDe(id), r.desde, r.hasta).map(e => ({ f: e.fecha, m: metricas(e) }));
   const sinPeso = ms.length && ms.every(x => !x.m.pesoMax);
+  if (sinPeso && modo === 'kg') return [];   // sin kilos no cabe en un eje de kg
   const k = sinPeso ? 'repsMax' : metrica;
   // un punto por día (el mejor)
   const porDia = {};
@@ -1518,34 +1523,40 @@ function lineaCombo(id, metrica, r) {
   const dias = Object.keys(porDia).sort();
   if (!dias.length) return [];
   const base = porDia[dias[0]];
-  return dias.map(f => ({ x: f, y: (porDia[f] - base) / base * 100, tip: FMT_METRICA[k](porDia[f]) }));
+  return dias.map(f => punto(f, porDia[f], base, FMT_METRICA[k](porDia[f])));
 }
 function tarjetaTodoJunto(r) {
   const st = estadoCombo();
+  const modo = st.modo === 'kg' ? 'kg' : 'pct';
   const conDatos = new Set(entrenos().map(e => e.ejercicioId));
   const candidatos = [
     ...(pesos().length ? [{ id: COMBO_PESO, nombre: 'Peso corporal' }] : []),
     ...vivos('ejercicios').filter(x => conDatos.has(x.id)).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')).map(x => ({ id: x.id, nombre: x.nombre })),
   ];
   const lineas = candidatos.filter(c => c.id in st.sel).map(c => ({
-    ...c, color: colorCombo(c.id, st.sel[c.id]), discontinua: c.id === COMBO_PESO, puntos: lineaCombo(c.id, st.metrica, r),
+    ...c, color: colorCombo(c.id, st.sel[c.id]), discontinua: c.id === COMBO_PESO, puntos: lineaCombo(c.id, st.metrica, r, modo),
   }));
+  const sinKg = modo === 'kg' ? lineas.filter(l => !l.puntos.length && l.id !== COMBO_PESO && enRango(entrenosDe(l.id), r.desde, r.hasta).length) : [];
   const fmtPct = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${NF1.format(Math.abs(v))} %`;
   const nEj = Object.keys(st.sel).filter(id => id !== COMBO_PESO).length;
   return `<div class="card chart-card" id="combo">
-    <h3>Todo junto</h3><p class="desc">% de cambio de cada uno desde su primer dato del periodo${st.metrica === 'rm' ? ' · ejercicios por 1RM estimado' : ' · ejercicios por peso máximo'}</p>
-    <div class="seg" style="margin:0 0 10px"><button type="button" data-combo-m="rm" class="${st.metrica === 'rm' ? 'on' : ''}">1RM estimado</button><button type="button" data-combo-m="pesoMax" class="${st.metrica === 'pesoMax' ? 'on' : ''}">Peso máximo</button></div>
-    ${graficoVarias({ lineas, desde: r.desde, hasta: r.hasta, nombre: 'Progreso de ejercicios y peso corporal' })}
+    <h3>Todo junto</h3><p class="desc">${modo === 'pct' ? '% de cambio de cada uno desde su primer dato del periodo' : 'Kilos de cada uno'}${st.metrica === 'rm' ? ' · ejercicios por 1RM estimado' : ' · ejercicios por peso máximo'}</p>
+    <div class="combo-ctrl">
+      <div class="seg"><button type="button" data-combo-modo="pct" class="${modo === 'pct' ? 'on' : ''}">%</button><button type="button" data-combo-modo="kg" class="${modo === 'kg' ? 'on' : ''}">kg</button></div>
+      <div class="seg"><button type="button" data-combo-m="rm" class="${st.metrica === 'rm' ? 'on' : ''}">1RM estimado</button><button type="button" data-combo-m="pesoMax" class="${st.metrica === 'pesoMax' ? 'on' : ''}">Peso máximo</button></div>
+    </div>
+    ${graficoVarias({ lineas, desde: r.desde, hasta: r.hasta, modo, nombre: 'Progreso de ejercicios y peso corporal' })}
+    ${sinKg.length ? `<p class="nota" style="padding:6px 4px 0">${sinKg.map(l => esc(l.nombre)).join(', ')}: sin kilos, solo se ve en %.</p>` : ''}
     <div class="chips combo-chips">${candidatos.map(c => {
       const on = c.id in st.sel, lleno = !on && c.id !== COMBO_PESO && nEj >= 8;
       const l = lineas.find(x => x.id === c.id), ult = l?.puntos.at(-1);
       return `<button type="button" class="chip ${on ? 'on' : ''}" data-combo="${c.id}" aria-pressed="${on}" ${lleno ? 'disabled title="Máximo 8 ejercicios a la vez"' : ''}>
-        ${on ? `<i class="trazo ${c.id === COMBO_PESO ? 'disc' : ''}" style="--cat:${colorCombo(c.id, st.sel[c.id])}"></i>` : ''}${esc(c.nombre)}${on && ult ? ` <small>${fmtPct(ult.y)}</small>` : ''}</button>`;
+        ${on ? `<i class="trazo ${c.id === COMBO_PESO ? 'disc' : ''}" style="--cat:${colorCombo(c.id, st.sel[c.id])}"></i>` : ''}${esc(c.nombre)}${on && ult ? ` <small>${modo === 'kg' ? ult.tip : fmtPct(ult.pct)}</small>` : ''}</button>`;
     }).join('')}</div>
     <p class="nota" style="padding:6px 4px 0">Toca para añadir o quitar (hasta 8 ejercicios). Toca un punto para ver el valor.</p>
     ${tablaDatos(['', 'Primero', 'Último', 'Cambio'], lineas.filter(l => l.puntos.length).map(l => {
       const a = l.puntos[0], b = l.puntos.at(-1);
-      return [l.nombre, a.tip, b.tip, fmtPct(b.y)];
+      return [l.nombre, a.tip, b.tip, fmtPct(b.pct)];
     }))}
   </div>`;
 }
@@ -1553,10 +1564,11 @@ function bindCombo() {
   const caja = $('#combo');
   if (!caja) return;
   caja.addEventListener('click', ev => {
-    const m = ev.target.closest('[data-combo-m]'), b = ev.target.closest('[data-combo]');
-    if (!m && !b) return;
+    const m = ev.target.closest('[data-combo-m]'), b = ev.target.closest('[data-combo]'), md = ev.target.closest('[data-combo-modo]');
+    if (!m && !b && !md) return;
     const st = estadoCombo();
-    if (m) st.metrica = m.dataset.comboM;
+    if (md) st.modo = md.dataset.comboModo;
+    else if (m) st.metrica = m.dataset.comboM;
     else {
       const id = b.dataset.combo;
       if (id in st.sel) delete st.sel[id];

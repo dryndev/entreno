@@ -308,6 +308,7 @@ body.descansando #app { padding-bottom: calc(230px + env(safe-area-inset-bottom)
 .grafico .linea { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .grafico .linea.disc { stroke-dasharray: 5 4; }
 .combo-chips { gap: 6px; margin-top: 10px; }
+.combo-ctrl { display: grid; grid-template-columns: 96px 1fr; gap: 8px; margin: 0 0 10px; }
 .combo-chips .chip { padding: 6px 10px; font-size: 13px; gap: 6px; }
 .combo-chips .chip small { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
 .combo-chips .chip:disabled { opacity: .45; cursor: not-allowed; }
