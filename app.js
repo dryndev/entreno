@@ -426,14 +426,17 @@ function tablaDatos(cabeceras, filas) {
 /**
  * Línea en el tiempo. puntos: [{x:'AAAA-MM-DD', y, tip?, pr?}]
  */
-function graficoLinea({ puntos, color = 'var(--c1)', fmtY = fmtN, cero = false, alto = 190, nombre = '' }) {
+function graficoLinea({ puntos, color = 'var(--c1)', fmtY = fmtN, cero = false, alto = 190, nombre = '', refs = [] }) {
   if (!puntos.length) return sinDatos();
   const W = 340, H = alto, L = 40, R = 12, T = 12, B = 24;
   const xs = puntos.map(p => deISO(p.x).getTime());
   let x0 = Math.min(...xs), x1 = Math.max(...xs);
   if (x0 === x1) { x0 -= 3 * 864e5; x1 += 3 * 864e5; }
   const ys = puntos.map(p => p.y);
-  const { lo, hi, ticks } = escala(cero ? 0 : Math.min(...ys), Math.max(...ys));
+  // Referencias (líneas de puntos): las que caen dentro de tus datos y la más cercana por debajo y por encima
+  const rs = refs.slice().sort((a, b) => a.y - b.y), yMin = Math.min(...ys), yMax = Math.max(...ys);
+  const visibles = rs.filter((r, i) => (r.y >= yMin && r.y <= yMax) || (r.y < yMin && !(rs[i + 1]?.y < yMin)) || (r.y > yMax && !(rs[i - 1]?.y > yMax)));
+  const { lo, hi, ticks } = escala(cero ? 0 : Math.min(...ys, ...visibles.map(r => r.y)), Math.max(...ys, ...visibles.map(r => r.y)));
   const sx = t => L + (t - x0) / (x1 - x0) * (W - L - R);
   const sy = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
   const pts = puntos.map((p, i) => ({ ...p, cx: sx(xs[i]), cy: sy(p.y) }));
@@ -444,6 +447,8 @@ function graficoLinea({ puntos, color = 'var(--c1)', fmtY = fmtN, cero = false, 
     ${ticks.map(v => `<line class="${v === lo && cero ? 'baseline' : 'grid'}" x1="${L}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}"/>
       <text class="eje" x="${L - 6}" y="${sy(v) + 3.5}" text-anchor="end">${fmtEje(v)}</text>`).join('')}
     ${etiquetasX.map((p, i, a) => `<text class="eje" x="${p.cx}" y="${H - 6}" text-anchor="${i === 0 && a.length > 1 ? 'start' : i === a.length - 1 && a.length > 1 ? 'end' : 'middle'}">${fechaCorta(p.x)}</text>`).join('')}
+    ${visibles.map((r, i, a) => `<line class="ref" x1="${L}" x2="${W - R}" y1="${sy(r.y)}" y2="${sy(r.y)}"/>
+      ${i && Math.abs(sy(r.y) - sy(a[i - 1].y)) < 11 ? '' : `<text class="ref-txt" x="${W - R}" y="${sy(r.y) - 3}" text-anchor="end">${esc(r.nombre)} · ${fmtY(r.y)}</text>`}`).join('')}
     <line class="cruz" y1="${T}" y2="${H - B}" x1="0" x2="0" visibility="hidden"/>
     <path class="linea" d="${camino}" style="stroke:${color}"/>
     ${pts.map((p, i) => (p.pr ? `<circle class="marca-pr" cx="${p.cx}" cy="${p.cy}" r="5.5"/>`
@@ -1970,7 +1975,8 @@ function vistaProgresoEjercicio(ej) {
     </div>
     <div class="card chart-card">
       <h3>1RM estimado</h3><p class="desc">Lo que podrías levantar a una repetición (fórmula de Epley)</p>
-      ${graficoLinea({ puntos: puntos('rm'), color, fmtY: fmtKg, nombre: '1RM estimado' })}
+      ${graficoLinea({ puntos: puntos('rm'), color, fmtY: fmtKg, nombre: '1RM estimado', refs: refsFuerza(ej) })}
+      ${refsFuerza(ej).length ? `<p class="nota" style="padding:6px 4px 0">Líneas de puntos: niveles de fuerza de ${SEXO[perfil().sexo].pl} de tu peso y edad. <a href="#/comparativa">Ver comparativa</a></p>` : ''}
     </div>
     ${tarjetaPorReps(lista, color, ej)}
     ${tarjetaRelativa(dias, mDia, color)}`}
@@ -1998,6 +2004,292 @@ function vistaProgreso(tipo, id) {
     ${fab()}${nav('progreso')}`;
   return { html, bind() { bindRango(); bindSelector(); bindCombo(); } };
 }
+
+/* ---------- Comparativa con la población española ---------- */
+/** Perfil (se guarda solo en este móvil): { activo, sexo: 'h' | 'm', nacimiento: año, altura: cm } */
+const perfil = () => leerLocal('perfil', null) || {};
+const perfilCompleto = p => !!(p.sexo && p.nacimiento);
+const comparaActiva = () => { const p = perfil(); return !!p.activo && perfilCompleto(p); };
+const edadDe = p => new Date().getFullYear() - p.nacimiento;   // aproximada: por año de nacimiento
+const ART = { h: 'los', m: 'las' };
+const SEXO = { h: { pl: 'hombres', otro: 'm', color: 'var(--c1)' }, m: { pl: 'mujeres', otro: 'h', color: 'var(--c5)' } };
+
+/** IMC de la población adulta por sexo y edad. INE, Encuesta Europea de Salud en España 2020 (tabla 48000).
+ * % de [peso insuficiente (<18,5), normopeso (18,5–25), sobrepeso (25–30), obesidad (≥30)] */
+const IMC_INE = {
+  h: { '18-24': [3.26, 68.85, 23.32, 4.57], '25-34': [1.22, 53.8, 35.51, 9.47], '35-44': [0.38, 39.12, 44.7, 15.8], '45-54': [0.16, 31.65, 49.3, 18.89],
+    '55-64': [0.62, 26.16, 49.99, 23.22], '65-74': [0.49, 25.14, 51.93, 22.44], '75-84': [0.7, 26.38, 55.46, 17.46], '85+': [2.66, 36.81, 47.81, 12.72], todos: [0.84, 37.76, 44.9, 16.5] },
+  m: { '18-24': [8.87, 69.52, 16.96, 4.65], '25-34': [6.4, 63.44, 19.9, 10.25], '35-44': [3.34, 57.79, 25.73, 13.14], '45-54': [1.58, 52.42, 30.74, 15.26],
+    '55-64': [2.43, 42.21, 36.76, 18.6], '65-74': [0.98, 35.82, 41.34, 21.86], '75-84': [1.59, 33.5, 41.44, 23.47], '85+': [3.34, 40.16, 36.05, 20.45], todos: [3.28, 50.63, 30.56, 15.54] },
+  a: { todos: [2.08, 44.28, 37.63, 16.01] },
+};
+const CATS_IMC = ['Peso insuficiente', 'Normopeso', 'Sobrepeso', 'Obesidad'];
+const grupoIMC = edad => edad < 25 ? '18-24' : edad >= 85 ? '85+' : (() => { const d = Math.floor((edad - 5) / 10) * 10 + 5; return `${d}-${d + 9}`; })();
+const categoriaIMC = imc => (imc < 18.5 ? 0 : imc < 25 ? 1 : imc < 30 ? 2 : 3);
+/** Curva acumulada del IMC a partir de los 4 tramos del INE (reparto uniforme dentro de cada tramo; los extremos se fijan en 15 y 40) */
+const nodosIMC = r => [[15, 0], [18.5, r[0]], [25, r[0] + r[1]], [30, r[0] + r[1] + r[2]], [40, 100]];
+function interpola(nodos, x) {
+  if (x <= nodos[0][0]) return nodos[0][1];
+  for (let i = 1; i < nodos.length; i++) if (x <= nodos[i][0]) {
+    const [x0, y0] = nodos[i - 1], [x1, y1] = nodos[i];
+    return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+  }
+  return nodos.at(-1)[1];
+}
+const pctIMC = (imc, r) => interpola(nodosIMC(r), imc);
+const imcEnPct = (pct, r) => interpola(nodosIMC(r).map(([a, b]) => [b, a]), pct);
+
+/** % de personas sedentarias en su tiempo libre. INE, EESE 2020 (tabla 48054) */
+const SEDENTARIOS = { h: { '15-24': 17.91, '25-64': 32.63, '65+': 39.98, todos: 32.27 }, m: { '15-24': 31.89, '25-64': 37.49, '65+': 51.76, todos: 40.34 }, a: { todos: 36.41 } };
+const grupoSed = edad => (edad < 25 ? '15-24' : edad < 65 ? '25-64' : '65+');
+
+/** Estatura media aproximada según año de nacimiento: NCD-RisC (jóvenes en 2019: 176 y 162 cm) y la evolución por generaciones del CSIC */
+const ALTURA = { h: [[1930, 165], [1950, 170], [1970, 174], [1985, 176], [2005, 176]], m: [[1930, 156], [1950, 159.5], [1970, 162], [1985, 162.5], [2005, 162.5]] };
+const DT_ALTURA = { h: 7, m: 6.5 };   // desviación típica habitual en adultos
+const alturaMedia = (s, nac) => interpola(ALTURA[s], nac);
+/** Normal acumulada (aproximación de Abramowitz y Stegun) */
+function normal(z) {
+  const t = 1 / (1 + 0.2316419 * Math.abs(z));
+  const d = 0.3989423 * Math.exp(-z * z / 2);
+  const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+  return z > 0 ? 1 - p : p;
+}
+const pctAltura = (cm, s, nac) => 100 * normal((cm - alturaMedia(s, nac)) / DT_ALTURA[s]);
+const fmtPct = n => `${NF.format(Math.round(n))} %`;
+/** "el 61 %", con tope en 1 y 99 para no prometer extremos */
+const elPct = n => `el ${n < 1 ? 'menos del 1 %' : n > 99 ? 'más del 99 %' : fmtPct(n)}`.replace('el menos', 'menos').replace('el más', 'más');
+
+/** Estándares orientativos de fuerza (1RM ÷ peso corporal) de gimnasio, por sexo. No son datos oficiales: el INE no mide la fuerza. */
+const NIVELES = ['Sin entrenar', 'Principiante', 'Intermedio', 'Avanzado', 'Élite'];
+const LEVANTAMIENTOS = {
+  banca: { nombre: 'Press de banca', re: /banca|bench/i, excl: /mancuerna|inclinad|declinad|m[aá]quina|cerrad/i, h: [0.5, 0.75, 1, 1.5, 2], m: [0.25, 0.5, 0.75, 1, 1.5] },
+  sentadilla: { nombre: 'Sentadilla', re: /sentadilla|squat/i, excl: /b[uú]lgara|goblet|split|zancada|hack|sissy|m[aá]quina|mancuerna|frontal/i, h: [0.75, 1.25, 1.5, 2.25, 2.75], m: [0.5, 0.75, 1.25, 1.5, 2] },
+  muerto: { nombre: 'Peso muerto', re: /peso muerto|deadlift/i, excl: /rumano|romanian|r[ií]gid|stiff|una pierna|mancuerna/i, h: [1, 1.5, 2, 2.5, 3], m: [0.5, 1, 1.25, 1.75, 2.5] },
+  militar: { nombre: 'Press militar', re: /militar|overhead|\bohp\b/i, excl: /mancuerna|m[aá]quina|sentado/i, h: [0.35, 0.55, 0.75, 1, 1.35], m: [0.2, 0.35, 0.5, 0.75, 1] },
+  remo: { nombre: 'Remo con barra', re: /remo con barra|barbell row|pendlay/i, excl: /mancuerna|m[aá]quina/i, h: [0.5, 0.75, 1, 1.5, 1.75], m: [0.25, 0.4, 0.65, 0.9, 1.2] },
+};
+const levantamientoDe = ej => Object.values(LEVANTAMIENTOS).find(l => l.re.test(ej.nombre) && !l.excl.test(ej.nombre)) || null;
+/** Kilos de cada nivel para un sexo, peso corporal y edad. La fuerza crece menos que el peso (exponente 2/3) y baja ~1 % al año a partir de los 35. */
+function nivelesKg(lev, s, pc, edad) {
+  const ref = s === 'h' ? 80 : 62;
+  const fEdad = edad < 18 ? 0.9 : edad <= 35 ? 1 : Math.max(0.55, 1 - 0.01 * (edad - 35));
+  return lev[s].map(r => Math.round(r * ref * (pc / ref) ** (2 / 3) * fEdad / 2.5) * 2.5);
+}
+function textoNivel(kg, nv) {
+  if (kg < nv[0]) return 'por debajo de alguien sin entrenar';
+  if (kg >= nv[4]) return 'nivel élite';
+  const i = nv.findLastIndex(v => kg >= v);
+  return `entre ${NIVELES[i].toLowerCase()} y ${NIVELES[i + 1].toLowerCase()}`;
+}
+/** Mejor 1RM estimado de un ejercicio en los últimos 6 meses */
+function mejorRMReciente(ej) {
+  const desde = masDias(hoyISO(), -182);
+  let mejor = null;
+  for (const e of entrenosDe(ej.id)) if (e.fecha >= desde) { const rm = metricas(e).rm; if (rm > 0 && (!mejor || rm > mejor.rm)) mejor = { rm, fecha: e.fecha }; }
+  return mejor;
+}
+
+/** Líneas de referencia (de puntos) para la gráfica del peso corporal */
+function refsPeso() {
+  const p = perfil();
+  if (!comparaActiva() || !p.altura) return [];
+  const h2 = (p.altura / 100) ** 2, r = IMC_INE[p.sexo][grupoIMC(edadDe(p))];
+  return [{ y: Math.round(imcEnPct(50, r) * h2 * 10) / 10, nombre: `Mediana ${SEXO[p.sexo].pl} ${grupoIMC(edadDe(p))}` },
+    { y: Math.round(25 * h2 * 10) / 10, nombre: 'Tope normopeso' }];
+}
+/** Líneas de referencia para la gráfica de 1RM de un ejercicio reconocido */
+function refsFuerza(ej) {
+  const p = perfil(), lev = levantamientoDe(ej), pc = pesos().at(-1);
+  if (!comparaActiva() || !lev || !pc) return [];
+  return nivelesKg(lev, p.sexo, pc.kg, edadDe(p)).map((y, i) => ({ y, nombre: NIVELES[i] }));
+}
+
+/** Curvas de estatura de hombres y mujeres de tu generación (de puntos) y tu estatura (línea continua) */
+function graficoEstatura(p) {
+  const W = 340, H = 170, L = 12, R = 12, T = 22, B = 24, x0 = 140, x1 = 205;
+  const sx = v => L + (v - x0) / (x1 - x0) * (W - L - R);
+  const gs = ['h', 'm'].map(s => ({ s, mu: alturaMedia(s, p.nacimiento), dt: DT_ALTURA[s], color: SEXO[s].color }));
+  const maxD = Math.max(...gs.map(g => 1 / g.dt));
+  const sy = d => H - B - d / maxD * (H - T - B);
+  const curva = g => { let d = ''; for (let v = x0; v <= x1; v += 1) d += `${v === x0 ? 'M' : 'L'}${sx(v).toFixed(1)},${sy(Math.exp(-((v - g.mu) ** 2) / (2 * g.dt ** 2)) / g.dt).toFixed(1)}`; return d; };
+  const tu = p.altura;
+  return `<div class="grafico"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Estatura: tú frente a hombres y mujeres de tu generación">
+    <line class="baseline" x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}"/>
+    ${[150, 160, 170, 180, 190, 200].map(v => `<text class="eje" x="${sx(v)}" y="${H - 8}" text-anchor="middle">${v}</text>`).join('')}
+    <text class="eje" x="${W - R}" y="${H - B - 4}" text-anchor="end">cm</text>
+    <line class="cruz" y1="${T}" y2="${H - B}" x1="0" x2="0" visibility="hidden"/>
+    ${gs.map(g => `<path class="linea puntos" d="${curva(g)}" style="stroke:${g.color}"/>
+      ${tu && Math.abs(sx(g.mu) - sx(tu)) < 24 ? '' : `<text class="ref-txt" x="${sx(g.mu)}" y="${sy(1 / g.dt) - 6}" text-anchor="middle">${NF1.format(g.mu)}</text>`}`).join('')}
+    ${tu ? `<line class="tu" x1="${sx(tu)}" x2="${sx(tu)}" y1="${T - 4}" y2="${H - B}"/>
+      <text class="tu-txt" x="${sx(tu)}" y="${T - 8}" text-anchor="${sx(tu) > W - 50 ? 'end' : sx(tu) < 50 ? 'start' : 'middle'}">Tú · ${fmtN(tu)}</text>` : ''}
+    ${gs.map(g => `<rect class="hit" x="${sx(g.mu - 8)}" y="${T}" width="${sx(g.mu + 8) - sx(g.mu - 8)}" height="${H - T - B}" data-cx="${sx(g.mu)}" data-cy="${sy(1 / g.dt)}"
+      data-tip="${esc(`${mayus(SEXO[g.s].pl)} de tu generación\nMedia: ${NF1.format(g.mu)} cm${tu ? `\nTu estatura supera a ${elPct(pctAltura(tu, g.s, p.nacimiento))}` : ''}`)}"/>`).join('')}
+  </svg><div class="tip" hidden></div></div>
+  <div class="leyenda" style="margin:6px 4px 0"><span><i class="raya-puntos" style="--cat:var(--c1)"></i>Hombres</span><span><i class="raya-puntos" style="--cat:var(--c5)"></i>Mujeres</span><span><i class="raya-tu"></i>Tú</span></div>`;
+}
+
+/** Barras 100 % apiladas por tramos de IMC, con una marca donde caes tú en cada grupo */
+function graficoIMC(filas, imc) {
+  const W = 340, L = 4, R = 4, fila = 44, T = 6, H = T + filas.length * fila;
+  const sx = v => L + v / 100 * (W - L - R);
+  const tonos = ['var(--muted)', 'var(--c3)', 'var(--c4)', 'var(--c8)'];
+  return `<div class="grafico"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Reparto del IMC por grupos y dónde estás tú">
+    ${filas.map((f, k) => {
+      const y = T + k * fila + 16;
+      let acc = 0;
+      const segs = f.r.map((v, i) => { const x = sx(acc); acc += v; return `<rect x="${x}" y="${y}" width="${Math.max(0, sx(acc) - x - 2)}" height="14" rx="3" style="fill:${tonos[i]}"/>`; }).join('');
+      const pct = imc ? pctIMC(imc, f.r) : null;
+      return `<text class="eje fila-txt" x="${L}" y="${y - 6}">${esc(f.nombre)}</text>${segs}
+        ${pct != null ? `<line class="tu" x1="${sx(pct)}" x2="${sx(pct)}" y1="${y - 3}" y2="${y + 17}"/>` : ''}
+        <rect class="hit" x="${L}" y="${y - 14}" width="${W - L - R}" height="32" data-cx="${pct != null ? sx(pct) : W / 2}" data-cy="${y}"
+          data-tip="${esc(`${f.nombre}\n${f.r.map((v, i) => `${CATS_IMC[i]}: ${NF1.format(v)} %`).join('\n')}${pct != null ? `\nTu IMC es mayor que el de ${elPct(pct)}` : ''}`)}"/>`;
+    }).join('')}
+  </svg><div class="tip" hidden></div></div>
+  <div class="leyenda" style="margin:6px 4px 0">${CATS_IMC.map((c, i) => `<span><i class="punto" style="--cat:${tonos[i]}"></i>${c}</span>`).join('')}${imc ? '<span><i class="raya-tu"></i>Tú</span>' : ''}</div>`;
+}
+
+/** Fuerza: niveles de tu sexo y del otro (de puntos) y tu 1RM (línea continua) */
+function graficoFuerza(nvTu, nvOtro, sTu, rm) {
+  const W = 340, H = 118, L = 12, R = 14, T = 20, B = 22;
+  const max = Math.max(rm, nvTu[4], nvOtro[4]) * 1.05;
+  const { ticks, hi } = escala(0, max);
+  const sx = v => L + v / hi * (W - L - R);
+  const filas = [{ s: sTu, nv: nvTu, y: T + 22 }, { s: SEXO[sTu].otro, nv: nvOtro, y: T + 56 }];
+  return `<div class="grafico"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Tu 1RM frente a los niveles de fuerza de hombres y mujeres">
+    ${ticks.map(v => `<line class="grid" x1="${sx(v)}" x2="${sx(v)}" y1="${T}" y2="${H - B}"/><text class="eje" x="${sx(v)}" y="${H - 7}" text-anchor="middle">${fmtEje(v)}</text>`).join('')}
+    <line class="cruz" y1="${T}" y2="${H - B}" x1="0" x2="0" visibility="hidden"/>
+    ${filas.map(f => `<text class="eje fila-txt" x="${L}" y="${f.y - 9}">${mayus(SEXO[f.s].pl)} de tu peso y edad</text>
+      <line class="linea puntos" x1="${sx(f.nv[0])}" x2="${sx(f.nv[4])}" y1="${f.y}" y2="${f.y}" style="stroke:${SEXO[f.s].color}"/>
+      ${f.nv.map((v, i) => `<circle class="nivel" cx="${sx(v)}" cy="${f.y}" r="4.5" style="stroke:${SEXO[f.s].color}"/>
+        <rect class="hit" x="${sx(v) - 10}" y="${f.y - 10}" width="20" height="20" data-cx="${sx(v)}" data-cy="${f.y}" data-tip="${esc(`${mayus(SEXO[f.s].pl)} · ${NIVELES[i]}\n${fmtKg(v)}`)}"/>`).join('')}`).join('')}
+    <line class="tu" x1="${sx(rm)}" x2="${sx(rm)}" y1="${T - 2}" y2="${H - B}"/>
+    <text class="tu-txt" x="${sx(rm)}" y="${T - 6}" text-anchor="${sx(rm) > W - 60 ? 'end' : 'middle'}">Tú · ${fmtKg(medioKg(rm))}</text>
+  </svg><div class="tip" hidden></div></div>
+  <div class="leyenda" style="margin:6px 4px 0"><span>1RM en kg. Puntos, de izquierda a derecha: ${NIVELES.join(' · ').toLowerCase()}</span></div>`;
+}
+
+function formPerfil(p) {
+  return `<form id="f-perfil" class="card pad" novalidate style="display:grid;gap:12px">
+    <label class="interruptor"><input type="checkbox" name="activo" ${p.activo ? 'checked' : ''}>
+      <span><b>Comparar con la población española</b><br><small>Muestra estas comparativas y añade líneas de puntos de referencia en las gráficas de peso y de 1RM.</small></span></label>
+    <fieldset class="campo" style="border:0;padding:0;margin:0"><legend>Sexo</legend>
+      <div class="chips" id="sexo">${[['h', 'Hombre'], ['m', 'Mujer']].map(([v, t]) => `<button type="button" class="chip ${p.sexo === v ? 'on' : ''}" data-sexo="${v}">${t}</button>`).join('')}</div></fieldset>
+    <div class="fila2">
+      <label class="campo"><span>Año de nacimiento</span><input name="nacimiento" inputmode="numeric" placeholder="1990" value="${p.nacimiento || ''}" autocomplete="off"></label>
+      <label class="campo"><span>Estatura (cm)</span><input name="altura" inputmode="numeric" placeholder="175" value="${p.altura || ''}" autocomplete="off"></label>
+    </div>
+    <p class="err" id="err-perfil" hidden></p>
+    <button class="btn primario ancho" type="submit">Guardar</button>
+    <p class="nota" style="padding:0">Se guarda solo en este móvil. El peso se toma de tu último registro en «Peso».</p>
+  </form>`;
+}
+function bindPerfil(alGuardar) {
+  const f = $('#f-perfil');
+  if (!f) return;
+  let sexo = perfil().sexo;
+  $('#sexo').onclick = ev => { const b = ev.target.closest('[data-sexo]'); if (!b) return; sexo = b.dataset.sexo; $$('#sexo .chip').forEach(c => c.classList.toggle('on', c === b)); };
+  f.onsubmit = ev => {
+    ev.preventDefault();
+    const err = $('#err-perfil'); err.hidden = true;
+    const nac = Math.round(aNum(f.nacimiento.value)), alt = Math.round(aNum(f.altura.value)), anio = new Date().getFullYear();
+    const fallo = m => { err.textContent = m; err.hidden = false; };
+    if (f.activo.checked && !sexo) return fallo('Elige el sexo para poder comparar.');
+    if (f.nacimiento.value.trim() && !(nac >= anio - 100 && nac <= anio - 14)) return fallo('Escribe un año de nacimiento válido (p. ej. 1990).');
+    if (f.activo.checked && !nac) return fallo('Escribe tu año de nacimiento para poder comparar.');
+    if (f.altura.value.trim() && !(alt >= 120 && alt <= 230)) return fallo('Escribe la estatura en centímetros (p. ej. 175).');
+    guardarLocal('perfil', { activo: f.activo.checked, sexo, nacimiento: nac || null, altura: alt || null });
+    toast(f.activo.checked ? 'Comparación activada' : 'Guardado (comparación desactivada)');
+    alGuardar();
+  };
+}
+
+function vistaComparativa() {
+  const p = perfil();
+  const ultimo = pesos().at(-1);
+  let cuerpo = '';
+  if (comparaActiva()) {
+    const edad = edadDe(p), gI = grupoIMC(edad), gS = grupoSed(edad), sx = SEXO[p.sexo], otro = SEXO[sx.otro];
+    // Estatura
+    cuerpo += `<h2 class="sec">Estatura</h2>`;
+    if (p.altura) {
+      const mu = alturaMedia(p.sexo, p.nacimiento), pc = pctAltura(p.altura, p.sexo, p.nacimiento), pcO = pctAltura(p.altura, sx.otro, p.nacimiento);
+      const dif = p.altura - mu;
+      cuerpo += `<div class="tiles dos">${tile('Tú', `${fmtN(p.altura)} cm`, Math.abs(dif) < 1.5 ? 'en la media' : `${NF1.format(Math.abs(dif))} cm ${dif > 0 ? 'sobre' : 'bajo'} la media`)}
+        ${tile(`Media ${sx.pl}`, `${NF1.format(mu)} cm`, `de tu generación`)}</div>
+        <div class="card chart-card" style="margin-top:12px">
+          <p class="desc">Tu estatura supera a <b>${elPct(pc)}</b> de ${ART[p.sexo]} ${sx.pl} de tu generación y a <b>${elPct(pcO)}</b> de ${ART[sx.otro]} ${otro.pl}.</p>
+          ${graficoEstatura(p)}
+        </div>`;
+    } else cuerpo += `<div class="card pad nota">Escribe tu estatura arriba para compararla.</div>`;
+    // Peso e IMC
+    cuerpo += `<h2 class="sec">Peso e IMC</h2>`;
+    const filasIMC = [
+      { nombre: `${mayus(sx.pl)} de ${gI} años (tu grupo)`, r: IMC_INE[p.sexo][gI] },
+      { nombre: `${mayus(otro.pl)} de ${gI} años`, r: IMC_INE[sx.otro][gI] },
+      { nombre: `${mayus(sx.pl)}, todas las edades`, r: IMC_INE[p.sexo].todos },
+      { nombre: `${mayus(otro.pl)}, todas las edades`, r: IMC_INE[sx.otro].todos },
+      { nombre: 'Toda España (18 años o más)', r: IMC_INE.a.todos },
+    ];
+    if (p.altura && ultimo) {
+      const h2 = (p.altura / 100) ** 2, imc = ultimo.kg / h2, r = IMC_INE[p.sexo][gI];
+      const tipico = imcEnPct(50, r) * h2;
+      cuerpo += `<div class="tiles dos">${tile('Tu IMC', NF1.format(imc), CATS_IMC[categoriaIMC(imc)].toLowerCase())}
+          ${tile('Peso típico', fmtKg(Math.round(tipico)), `${sx.pl} de ${gI} y tu estatura`)}</div>
+        <div class="card chart-card" style="margin-top:12px">
+          <p class="desc">Con ${fmtKg(ultimo.kg)} tu IMC es mayor que el de <b>${elPct(pctIMC(imc, r))}</b> de ${ART[p.sexo]} ${sx.pl} de ${gI} años. Normopeso para tu estatura: de ${fmtKg(Math.round(18.5 * h2))} a ${fmtKg(Math.round(25 * h2))}.</p>
+          ${graficoIMC(filasIMC, imc)}
+        </div>`;
+    } else cuerpo += `<div class="card chart-card"><p class="desc">${!p.altura ? 'Escribe tu estatura' : 'Apunta tu peso en «Peso»'} para ver dónde quedas. Así se reparte la población:</p>${graficoIMC(filasIMC, null)}</div>`;
+    cuerpo += `<p class="nota" style="padding:6px 4px 0">El INE no publica el IMC separando a quien hace deporte de quien no, así que aquí no se puede distinguir. El IMC tampoco separa músculo de grasa: con mucha masa muscular puede salir «sobrepeso» sin serlo.</p>`;
+    // Actividad
+    const desde = masDias(hoyISO(), -27);
+    const diasEntreno = new Set(entrenos().filter(e => e.fecha >= desde).map(e => e.fecha)).size;
+    const porSemana = diasEntreno / 4;
+    const sedTu = SEDENTARIOS[p.sexo][gS];
+    const filasSed = [
+      { nombre: `${mayus(sx.pl)} ${gS}`, v: sedTu, color: sx.color },
+      { nombre: `${mayus(otro.pl)} ${gS}`, v: SEDENTARIOS[sx.otro][gS], color: otro.color },
+      { nombre: `${mayus(sx.pl)}, todos`, v: SEDENTARIOS[p.sexo].todos, color: sx.color },
+      { nombre: `${mayus(otro.pl)}, ${sx.otro === 'm' ? 'todas' : 'todos'}`, v: SEDENTARIOS[sx.otro].todos, color: otro.color },
+      { nombre: 'Toda España', v: SEDENTARIOS.a.todos, color: 'var(--muted)' },
+    ];
+    cuerpo += `<h2 class="sec">Actividad física</h2>
+      <div class="tiles dos">${tile('Tú', `${NF1.format(porSemana)} días/sem`, 'últimas 4 semanas')}${tile('Sedentarios', fmtPct(sedTu), `${sx.pl} de ${gS} años`)}</div>
+      <div class="card chart-card" style="margin-top:12px">
+        <p class="desc">${diasEntreno ? `Entrenando estás en el <b>${fmtPct(100 - sedTu)}</b> de ${sx.pl} de ${gS} años que hace algo de actividad física en su tiempo libre.` : 'En las últimas 4 semanas no has registrado entrenos.'} Porcentaje de personas sedentarias en su tiempo libre:</p>
+        <div class="hbars-pct">${filasSed.map(i => `<div class="hbar" style="--cat:${i.color}"><span class="nom"><i class="punto"></i>${esc(i.nombre)}</span>
+          <span class="pista"><span class="relleno" style="display:block;width:${i.v}%"></span></span><span class="v">${fmtPct(i.v)}</span></div>`).join('')}</div>
+      </div>`;
+    // Fuerza
+    const ejs = vivos('ejercicios').map(ej => ({ ej, lev: levantamientoDe(ej), mejor: mejorRMReciente(ej) })).filter(x => x.lev && x.mejor).sort((a, b) => b.mejor.rm - a.mejor.rm);
+    cuerpo += `<h2 class="sec">Fuerza</h2>`;
+    if (!ultimo) cuerpo += `<div class="card pad nota">Apunta tu peso en «Peso» para comparar tu fuerza con la de gente de tu peso.</div>`;
+    else if (!ejs.length) cuerpo += `<div class="card pad nota">Se compara press de banca, sentadilla, peso muerto, press militar y remo con barra. Registra alguno (con barra) para verlo aquí.</div>`;
+    else cuerpo += ejs.map(({ ej, lev, mejor }) => {
+      const nv = nivelesKg(lev, p.sexo, ultimo.kg, edad), nvO = nivelesKg(lev, sx.otro, ultimo.kg, edad);
+      const masQue = Math.round((mejor.rm / nv[0] - 1) * 100);
+      return `<div class="card chart-card">
+        <h3>${esc(ej.nombre)}</h3>
+        <p class="desc">1RM estimado ${fmtKg(medioKg(mejor.rm))} (${fechaCorta(mejor.fecha, true)}): <b>${textoNivel(mejor.rm, nv)}</b> para ${sx.pl} de tu peso y edad; ${textoNivel(mejor.rm, nvO)} para ${otro.pl}.
+          ${masQue > 0 ? `Levantas un ${fmtPct(masQue)} más que alguien de tu sexo, peso y edad sin entrenar (${fmtKg(nv[0])}).` : ''}</p>
+        ${graficoFuerza(nv, nvO, p.sexo, mejor.rm)}
+        ${tablaDatos(['Nivel', mayus(sx.pl), mayus(otro.pl)], NIVELES.map((n, i) => [n, fmtKg(nv[i]), fmtKg(nvO[i])]))}
+      </div>`;
+    }).join('');
+    cuerpo += `<p class="nota" style="padding:6px 4px 0">Fuentes: IMC y sedentarismo, INE · Encuesta Europea de Salud en España 2020. Estatura, NCD-RisC (2019) y estudios del CSIC por generaciones (aproximada). Fuerza: estándares orientativos de gimnasio según sexo y peso corporal, ajustados por edad; no son datos oficiales (nadie mide la fuerza de la población española).</p>`;
+  } else if (p.activo) cuerpo = `<div class="card pad nota">Completa el sexo y el año de nacimiento para ver la comparativa.</div>`;
+  else cuerpo = `<div class="card pad nota">Activa la comparación para ver cómo estás frente a la población española en estatura, peso, actividad y fuerza.</div>`;
+  const html = `
+    ${cabecera('Tú frente a España', { atras: '#/peso' })}
+    <main class="wrap">
+      <details class="perfil" ${comparaActiva() ? '' : 'open'}><summary>Tus datos${comparaActiva() ? ` · ${p.sexo === 'h' ? 'hombre' : 'mujer'}, ${edadDe(p)} años${p.altura ? `, ${p.altura} cm` : ''}` : ''}</summary>${formPerfil(p)}</details>
+      ${cuerpo}
+    </main>
+    ${nav('peso')}`;
+  return { html, formulario: true, bind() { bindPerfil(render); } };
+}
+const enlaceComparativa = () => `<a class="card fila enlace-comp" href="#/comparativa"><span class="ico-comp">${I.progreso}</span>
+  <div class="cuerpo"><div class="tit">Tú frente a España</div><div class="sub">${comparaActiva() ? 'Estatura, IMC, actividad y fuerza comparadas' : 'Compara tu estatura, peso y fuerza con la población'}</div></div><span class="der">›</span></a>`;
 
 /* ---------- Peso corporal ---------- */
 function vistaPeso() {
@@ -2027,8 +2319,10 @@ function vistaPeso() {
       <div class="card chart-card" style="margin-top:12px">
         <h3>Evolución del peso</h3>
         ${selectorRango()}
-        ${graficoLinea({ puntos: lista.map(p => ({ x: p.fecha, y: p.kg })), color: 'var(--c1)', fmtY: fmtKg, nombre: 'Peso corporal' })}
+        ${graficoLinea({ puntos: lista.map(p => ({ x: p.fecha, y: p.kg })), color: 'var(--c1)', fmtY: fmtKg, nombre: 'Peso corporal', refs: refsPeso() })}
+        ${refsPeso().length ? '<p class="nota" style="padding:6px 4px 0">Líneas de puntos: peso mediano de tu grupo (INE) para tu estatura y el tope del normopeso (IMC 25).</p>' : ''}
       </div>
+      ${enlaceComparativa()}
       <h2 class="sec">Registros</h2>
       <div class="card">${todos.length ? todos.slice().reverse().map((p, i, arr) => {
         const prev = arr[i + 1];
@@ -2329,6 +2623,8 @@ function vistaAjustes() {
             : 'Este móvil o navegador no permite ventanas flotantes en apps web (en iPhone no está disponible).'}</small></span></label>
         <button class="btn peq" type="button" id="probar-descanso" style="justify-self:start">${I.reloj} Probar (5 s)</button>
       </div>
+      <h2 class="sec">Comparar con la población</h2>
+      ${enlaceComparativa()}
       <h2 class="sec">Hoja de Google</h2>
       <form id="f" novalidate>
         <label class="campo"><span>URL del script de la hoja</span>
@@ -2452,6 +2748,7 @@ function render() {
     case 'categoria': v = vistaFormCategoria(p[1] === 'nueva' ? null : S.categorias[p[1]]); break;
     case 'ejercicio': v = vistaFormEjercicio(p[1] === 'nuevo' ? null : S.ejercicios[p[1]]); break;
     case 'ajustes': v = vistaAjustes(); break;
+    case 'comparativa': v = vistaComparativa(); break;
     case 'rutina': {
       const r = S.rutinas[p[1]];
       if (!r || r.borrado) { location.replace('#/'); return; }

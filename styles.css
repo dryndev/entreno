@@ -466,3 +466,20 @@ body.descansando #app { padding-bottom: calc(230px + env(safe-area-inset-bottom)
 .tiles.por-reps { margin: 0 0 10px; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .tiles.por-reps .tile { padding: 10px 10px; min-width: 0; }
 .tiles.por-reps .val { font-size: 18px; white-space: nowrap; }
+
+/* v19: comparativa con la población */
+.grafico .ref { stroke: var(--text2); stroke-width: 1.5; stroke-dasharray: 1 4; stroke-linecap: round; }
+.grafico .ref-txt { fill: var(--text2); font-size: 9.5px; font-weight: 600; paint-order: stroke; stroke: var(--card); stroke-width: 3px; }
+.grafico .linea.puntos { stroke-width: 2.5; stroke-dasharray: 0.1 5; stroke-linecap: round; }
+.grafico .tu { stroke: var(--text); stroke-width: 2.5; stroke-linecap: round; }
+.grafico .tu-txt { fill: var(--text); font-size: 11px; font-weight: 800; }
+.grafico .fila-txt { fill: var(--text2); font-size: 11px; font-weight: 600; }
+.grafico circle.nivel { fill: var(--card); stroke-width: 2.5; }
+.leyenda .raya-puntos { width: 18px; height: 0; border-top: 3px dotted var(--cat); display: inline-block; }
+.leyenda .raya-tu { width: 3px; height: 14px; background: var(--text); border-radius: 2px; display: inline-block; }
+.hbars-pct .hbar { padding: 6px 4px; grid-template-columns: 118px 1fr 44px; font-size: 13px; }
+.hbars-pct .v { text-align: right; }
+details.perfil > summary { cursor: pointer; font-weight: 700; color: var(--text2); padding: 6px 4px 10px; }
+.enlace-comp { margin-top: 12px; }
+.enlace-comp .ico-comp { color: var(--accent); display: grid; place-items: center; }
+.enlace-comp .der { font-size: 22px; color: var(--muted); }
