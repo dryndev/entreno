@@ -99,6 +99,7 @@ const I = {
   inicio: svg('<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>'),
   historial: svg('<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>'),
   progreso: svg('<path d="M3 20h18M6 16l4-5 3 3 6-8"/>'),
+  papelera: svg('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>'),
   lapiz: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
   peso: svg('<path d="M5 7h14l2 13H3z"/><circle cx="12" cy="4" r="2"/><path d="M12 11v4"/>'),
   ejercicios: svg('<path d="M6 7v10M18 7v10M3 9v6M21 9v6M6 12h12"/>'),
@@ -908,100 +909,138 @@ const conPC = s => s.c ?? true;   // en ejercicios con peso corporal, la casilla
 const redondea2 = n => Math.round(n * 100) / 100;
 /** Valor para un input: 0 se ve como "0" (no vacío) y los decimales con coma */
 const valorInput = v => (v === 0 ? '0' : aInputNum(v));
+/**
+ * Cada serie es una sola línea:  nº  [− reps +] × [− kg +]  ✓
+ * Deslizando la serie a la izquierda (o tocando su número) aparecen: fallo/recámara, PC (si suma peso corporal) y borrar.
+ */
 function editorSeries(el, est, alCambiar = () => {}) {
   const pista = i => est.previas?.[i] || est.previas?.at(-1) || null;
   const rirDe = (s, i) => s.rir ?? rirInicial(est.ejId?.(), est.previas, i);
   let abierto = -1;   // serie con el selector de fallo/recámara desplegado
-  let activa = null;  // serie con los botones −/+ (null = la primera sin hacer)
-  const filaActiva = () => {
-    if (activa != null && activa < est.series.length) return activa;
-    const i = est.series.findIndex(s => !s.hecha);
-    return i < 0 ? est.series.length - 1 : i;
-  };
-  const htmlPasos = i => {
-    return `<div class="pasos" role="group" aria-label="Ajustar la serie ${i + 1} con botones">
-      <span class="pasos-n">Serie ${i + 1}</span>
-      <div class="paso"><span>Reps</span><button type="button" data-paso="r" data-d="-1" aria-label="Una repetición menos">−</button><button type="button" data-paso="r" data-d="1" aria-label="Una repetición más">+</button></div>
-      <div class="paso"><span>Kg</span><button type="button" data-paso="kg" data-d="-1" aria-label="Un kilo menos">−</button><button type="button" data-paso="kg" data-d="1" aria-label="Un kilo más">+</button></div></div>`;
-  };
+  let deslizada = -1; // serie con las acciones a la vista
+  if (el._alFoco) { el.removeEventListener('focusin', el._alFoco); el._alFoco = null; }   // de la versión anterior
+  const stepper = (campo, i, valor, ph, etiqueta) => `<div class="stp">
+      <button type="button" data-paso="${campo}" data-i="${i}" data-d="-1" aria-label="${etiqueta} serie ${i + 1}: uno menos">−</button>
+      <input data-${campo}="${i}" inputmode="decimal" placeholder="${ph}" value="${valor}" aria-label="${etiqueta} serie ${i + 1}">
+      <button type="button" data-paso="${campo}" data-i="${i}" data-d="1" aria-label="${etiqueta} serie ${i + 1}: uno más">+</button></div>`;
   function pintar() {
     const corp = !!est.corporal?.();
     const pc = corp ? pesoCorporalEn(est.fecha?.() || hoyISO()) : null;
-    const act = filaActiva();
     const infoPC = !corp ? '' : pc
-      ? `<p class="nota pc-info">${I.persona} Peso corporal: <b>${fmtKg(pc.kg)}</b> ${pc.fecha === (est.fecha?.() || hoyISO()) ? 'de ese día' : `(del ${fechaCorta(pc.fecha)}, el más cercano)`}. Con <b>PC</b> marcado, los kg son extra (en negativo si es con ayuda).</p>`
-      : `<p class="nota pc-info">${I.persona} No tienes ningún peso registrado: <a href="#/peso">apúntalo en «Peso»</a> para sumarlo. Con <b>PC</b> marcado, los kg son extra.</p>`;
-    el.innerHTML = `${infoPC}<div class="card series ${corp ? 'corp' : ''}"><div class="serie-cab"><span>#</span><span>Reps</span><span></span>${corp ? '<span>PC</span>' : ''}<span>${corp ? 'Kg extra' : 'Kg'}</span><span>Fallo</span><span>Hecha</span><span></span></div>
-      ${est.series.map((s, i) => { const p = pista(i); const c = corp && conPC(s); const rir = rirDe(s, i); return `<div class="serie ${s.hecha ? 'hecha' : ''} ${i === act ? 'activa' : ''}" data-fila="${i}">
-        <button type="button" class="num" data-activa="${i}" aria-label="Ajustar la serie ${i + 1} con botones">${i + 1}</button>
-        <input data-r="${i}" inputmode="decimal" placeholder="${p ? valorInput(p.r) : '10'}" value="${valorInput(s.r)}" aria-label="Repeticiones serie ${i + 1}">
-        <span class="x">×</span>
-        ${corp ? `<button type="button" class="pc" data-pc="${i}" aria-pressed="${c}" aria-label="Sumar peso corporal en la serie ${i + 1}">PC</button>` : ''}
-        <input data-kg="${i}" inputmode="decimal" placeholder="${c ? (p && p.kg ? aInputNum(p.kg) : '+0') : p && p.kg ? aInputNum(p.kg) : '—'}" value="${valorInput(s.kg)}" aria-label="${c ? 'Kilos extra' : 'Kilos'} serie ${i + 1}">
-        <button type="button" class="rir ${rir ? '' : 'fallo'}" data-rir="${i}" aria-expanded="${abierto === i}" aria-label="Serie ${i + 1}: ${rir ? `${rir} en la recámara` : 'al fallo'}. Cambiar">${rir ? `+${rir}` : 'Fallo'}</button>
-        <button type="button" class="check" data-hecha="${i}" aria-pressed="${!!s.hecha}" aria-label="Serie ${i + 1} hecha: empezar descanso">${I.check}</button>
-        <button class="icon-btn" type="button" data-quitar="${i}" aria-label="Quitar serie ${i + 1}" ${est.series.length < 2 ? 'disabled style="opacity:.25"' : ''}>${I.x}</button></div>
-        ${i === act ? htmlPasos(i) : ''}
+      ? `<p class="nota pc-info">${I.persona} Peso corporal: <b>${fmtKg(pc.kg)}</b> ${pc.fecha === (est.fecha?.() || hoyISO()) ? 'de ese día' : `(del ${fechaCorta(pc.fecha)}, el más cercano)`}. Los kg son extra (en negativo si es con ayuda).</p>`
+      : `<p class="nota pc-info">${I.persona} No tienes ningún peso registrado: <a href="#/peso">apúntalo en «Peso»</a> para sumarlo. Los kg son extra.</p>`;
+    const varias = est.series.length > 1;
+    el.innerHTML = `${infoPC}<div class="card series2"><div class="ser-cab"><span>#</span><span>Reps</span><span></span><span>${corp ? 'Kg extra' : 'Kg'}</span><span>Hecha</span></div>
+      ${est.series.map((s, i) => {
+        const p = pista(i), c = corp && conPC(s), rir = rirDe(s, i);
+        const marcas = [rir ? `R${rir}` : '', corp && !c ? 'sin PC' : ''].filter(Boolean);
+        return `<div class="ser ${s.hecha ? 'hecha' : ''} ${deslizada === i ? 'abierta' : ''}" data-fila="${i}">
+          <div class="ser-acc">
+            <button type="button" class="acc-rir ${rir ? '' : 'fallo'}" data-rir="${i}">${rir ? `<b>+${rir}</b>recámara` : '<b>Fallo</b>cambiar'}</button>
+            ${corp ? `<button type="button" class="acc-pc" data-pc="${i}" aria-pressed="${c}"><b>PC</b>${c ? 'quitar' : 'sumar'}</button>` : ''}
+            <button type="button" class="acc-borrar" data-quitar="${i}" ${varias ? '' : 'disabled'}>${I.papelera}Borrar</button>
+          </div>
+          <div class="ser-front">
+            <button type="button" class="num" data-num="${i}" aria-label="Serie ${i + 1}: más opciones (fallo, borrar…)" aria-expanded="${deslizada === i}">${i + 1}${marcas.map(m => `<small>${m}</small>`).join('')}</button>
+            ${stepper('r', i, valorInput(s.r), p ? valorInput(p.r) : '10', 'Reps')}
+            <span class="x">×</span>
+            ${stepper('kg', i, valorInput(s.kg), c ? (p && p.kg ? aInputNum(p.kg) : '+0') : p && p.kg ? aInputNum(p.kg) : '—', c ? 'Kg extra' : 'Kg')}
+            <button type="button" class="check" data-hecha="${i}" aria-pressed="${!!s.hecha}" aria-label="Serie ${i + 1} hecha: empezar descanso">${I.check}</button>
+          </div></div>
         ${abierto === i ? `<div class="rir-sel" role="group" aria-label="Serie ${i + 1}: ¿al fallo o cuántas guardaste?">
           ${OPCIONES_RIR.map(n => `<button type="button" class="chip ${n === rir ? 'on' : ''}" data-rir-valor="${n}">${n ? `${n}${n === 5 ? '+' : ''}` : 'Al fallo'}</button>`).join('')}
-          <small>en la recámara</small></div>` : ''}`; }).join('')}</div>
-      <div class="contador">
-        <button class="btn" type="button" data-menos aria-label="Quitar serie">−</button>
-        <span class="n">${est.series.length} serie${est.series.length === 1 ? '' : 's'}</span>
-        <button class="btn" type="button" data-mas aria-label="Añadir serie">+</button></div>`;
+          <small>en la recámara</small></div>` : ''}`;
+      }).join('')}</div>
+      <button class="btn ancho anadir-serie" type="button" data-mas>${I.mas} Añadir serie</button>`;
   }
-  /** Mueve los botones −/+ a otra serie sin repintar (para no perder el foco ni cerrar el teclado) */
-  function moverPasos(i) {
-    if (i === filaActiva()) return;
-    activa = i;
-    const fila = $(`[data-fila="${i}"]`, el);
-    $$('.serie.activa', el).forEach(f => f.classList.remove('activa'));
-    $('.pasos', el)?.remove();
-    fila.classList.add('activa');
-    fila.insertAdjacentHTML('afterend', htmlPasos(i));
-  }
-  /** Suma d a las reps o a los kg de la serie activa. Si está vacía, parte de lo de la última vez. */
-  function paso(campo, d) {
-    const i = filaActiva(), s = est.series[i], p = pista(i);
+  /** Suma d a las reps o a los kg de la serie i. Si está vacía, parte de lo de la última vez. */
+  function paso(campo, i, d) {
+    const s = est.series[i], p = pista(i);
     if (campo === 'r') {
       const base = aNum(s.r) ?? (p ? p.r : 0);
-      const n = Math.max(0, redondea2(base + d));
-      s.r = n || '';
+      s.r = Math.max(0, redondea2(base + d)) || '';
     } else {
       const c = !!est.corporal?.() && conPC(s);
       const base = (c ? aNumSigno(s.kg) : aNum(s.kg)) ?? (p?.kg || 0);
-      let n = redondea2(base + d);
-      if (!c) n = Math.max(0, n);
-      s.kg = n;
+      const n = redondea2(base + d);
+      s.kg = c ? n : Math.max(0, n);
       if (s.c === undefined && p?.c !== undefined) s.c = p.c;
     }
     const inp = $(`[data-${campo}="${i}"]`, el);
     if (inp) inp.value = valorInput(s[campo]);
     alCambiar();
   }
-  // Mantener pulsado repite el paso (para subir muchos kilos rápido)
-  let repetir = null;
+  const fila = i => $(`[data-fila="${i}"]`, el);
+  const anchoAcc = f => $('.ser-acc', f).offsetWidth;
+  function deslizar(i) {   // abre las acciones de la serie i (o cierra todas con -1)
+    $$('.ser', el).forEach(f => {
+      const abre = +f.dataset.fila === i;
+      f.classList.toggle('abierta', abre);
+      $('.ser-front', f).style.transform = abre ? `translateX(-${anchoAcc(f)}px)` : '';
+      $('.num', f).setAttribute('aria-expanded', abre);
+    });
+    deslizada = i;
+  }
+
+  // Gestos: − / + (mantener pulsado repite) y deslizar la serie
+  let repetir = null, gesto = null, sinClick = false;
   const pararRepetir = () => { clearTimeout(repetir); clearInterval(repetir); repetir = null; };
   el.onpointerdown = ev => {
+    const front = ev.target.closest('.ser-front');
+    if (!front || ev.button > 0) return;
+    const f = front.parentElement, i = +f.dataset.fila;
+    gesto = { i, f, front, x0: ev.clientX, y0: ev.clientY, base: deslizada === i ? -anchoAcc(f) : 0, dx: 0, activo: false, id: ev.pointerId, boton: null };
     const b = ev.target.closest('[data-paso]');
-    if (!b) return;
-    ev.preventDefault();   // que no robe el foco ni haga zoom
-    const campo = b.dataset.paso, d = +b.dataset.d;
-    paso(campo, d);
-    try { navigator.vibrate?.(8); } catch { /* sin vibración */ }
+    if (b) {
+      // El − / + actúa al soltar sin moverse (así deslizar empezando encima no lo cambia); mantenido, repite
+      ev.preventDefault();   // que no robe el foco ni haga zoom
+      const g = gesto;
+      g.boton = { campo: b.dataset.paso, i: +b.dataset.i, d: +b.dataset.d, hecho: false };
+      pararRepetir();
+      repetir = setTimeout(() => {
+        if (gesto !== g || g.activo) return;
+        g.boton.hecho = true;
+        paso(g.boton.campo, g.boton.i, g.boton.d);
+        repetir = setInterval(() => paso(g.boton.campo, g.boton.i, g.boton.d), 110);
+      }, 450);
+    }
+  };
+  el.onpointermove = ev => {
+    if (!gesto || ev.pointerId !== gesto.id) return;
+    const dx = ev.clientX - gesto.x0, dy = ev.clientY - gesto.y0;
+    if (!gesto.activo) {
+      if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.2) {
+        if (Math.abs(dy) > 12) { pararRepetir(); gesto = null; }   // está haciendo scroll
+        return;
+      }
+      if (gesto.boton?.hecho) return;   // ya estaba repitiendo: no se desliza
+      pararRepetir();
+      gesto.activo = true;
+      gesto.front.setPointerCapture?.(ev.pointerId);
+      gesto.front.classList.add('arrastrando');
+      document.activeElement?.blur?.();
+      if (deslizada !== -1 && deslizada !== gesto.i) deslizar(-1);
+    }
+    const w = anchoAcc(gesto.f);
+    gesto.dx = Math.min(0, Math.max(-w - 20, gesto.base + dx));
+    gesto.front.style.transform = `translateX(${gesto.dx}px)`;
+  };
+  const soltar = ev => {
+    if (!gesto || ev.pointerId !== gesto.id) return;
+    const g = gesto; gesto = null;
     pararRepetir();
-    repetir = setTimeout(() => { repetir = setInterval(() => paso(campo, d), 110); }, 450);
-    b.addEventListener('pointerup', pararRepetir, { once: true });
-    b.addEventListener('pointerleave', pararRepetir, { once: true });
-    b.addEventListener('pointercancel', pararRepetir, { once: true });
+    if (g.activo) {
+      g.front.classList.remove('arrastrando');
+      sinClick = true; setTimeout(() => { sinClick = false; }, 50);
+      deslizar(g.dx < -anchoAcc(g.f) / 2 ? g.i : -1);
+    } else if (g.boton && !g.boton.hecho && ev.type === 'pointerup') {
+      paso(g.boton.campo, g.boton.i, g.boton.d);
+      try { navigator.vibrate?.(8); } catch { /* sin vibración */ }
+    }
   };
-  // focusin no tiene propiedad onfocusin: se quita el de un editor anterior en la misma caja para no duplicarlo
-  if (el._alFoco) el.removeEventListener('focusin', el._alFoco);
-  el._alFoco = ev => {
-    const t = ev.target, i = t.dataset.r ?? t.dataset.kg;
-    if (i != null) moverPasos(+i);
-  };
-  el.addEventListener('focusin', el._alFoco);
+  el.onpointerup = soltar;
+  el.onpointercancel = soltar;
+
   el.oninput = ev => {
     const t = ev.target;
     if (t.dataset.r) est.series[+t.dataset.r].r = t.value;
@@ -1009,11 +1048,12 @@ function editorSeries(el, est, alCambiar = () => {}) {
     alCambiar();
   };
   el.onclick = ev => {
+    if (sinClick) { ev.preventDefault(); return; }
     const b = ev.target.closest('button');
-    if (!b) return;
-    if (b.dataset.paso) { if (ev.detail === 0) paso(b.dataset.paso, +b.dataset.d); return; }   // con teclado (con el dedo ya lo hizo pointerdown)
-    if (b.dataset.activa) { activa = +b.dataset.activa; }
-    else if (b.dataset.hecha) {
+    if (!b) { if (deslizada !== -1 && !ev.target.closest('.ser-acc')) deslizar(-1); return; }
+    if (b.dataset.paso) { if (ev.detail === 0) paso(b.dataset.paso, +b.dataset.i, +b.dataset.d); return; }   // con teclado
+    if (b.dataset.num) { const i = +b.dataset.num; deslizar(deslizada === i ? -1 : i); return; }
+    if (b.dataset.hecha) {
       const i = +b.dataset.hecha, s = est.series[i], p = pista(i);
       s.hecha = !s.hecha;
       if (s.hecha) {
@@ -1023,17 +1063,16 @@ function editorSeries(el, est, alCambiar = () => {}) {
           if (s.c === undefined && p.c !== undefined) s.c = p.c;   // misma casilla PC que la última vez
         }
         if (s.rir == null) s.rir = rirDe(s, i);   // se queda con lo que se veía aunque luego cambies el de por defecto
-        activa = null;   // los botones pasan a la siguiente serie
         Descanso.empezar(est.descanso?.());
         recordEnVivo(est);
       }
-    } else if (b.dataset.rir) { const i = +b.dataset.rir; abierto = abierto === i ? -1 : i; pintar(); return; }
+    } else if (b.dataset.rir) { const i = +b.dataset.rir; abierto = abierto === i ? -1 : i; }
     else if (b.dataset.rirValor) { est.series[abierto].rir = +b.dataset.rirValor; abierto = -1; }
     else if (b.dataset.pc) { const s = est.series[+b.dataset.pc]; s.c = !conPC(s); }
-    else if (b.dataset.quitar && est.series.length > 1) { est.series.splice(+b.dataset.quitar, 1); abierto = -1; activa = null; }
+    else if (b.dataset.quitar && est.series.length > 1) { est.series.splice(+b.dataset.quitar, 1); abierto = -1; }
     else if ('mas' in b.dataset) { const u = est.series.at(-1); est.series.push({ r: u?.r ?? '', kg: u?.kg ?? '', c: u?.c, rir: u?.rir, hecha: false }); }
-    else if ('menos' in b.dataset && est.series.length > 1) { est.series.pop(); abierto = -1; activa = null; }
     else return;
+    deslizada = -1;
     pintar(); alCambiar();
   };
   pintar();
@@ -1192,7 +1231,7 @@ function vistaRegistrar(e) {
         </fieldset>
         <fieldset><legend>Series <span id="desc-info" style="font-weight:500;color:var(--muted)"></span></legend>
           <div id="editor"></div>
-          <p class="nota">Pon reps y kg en la primera serie y pulsa + para repetirla. Toca ✓ al acabar cada serie para empezar el descanso.</p>
+          <p class="nota">Toca ✓ al acabar cada serie para empezar el descanso. Desliza una serie a la izquierda (o toca su número) para marcar fallo o recámara, o borrarla.</p>
         </fieldset>
         <label class="campo"><span>Nota (opcional)</span><input name="nota" maxlength="200" value="${esc(e?.nota || borrador?.nota || '')}" placeholder="Sensaciones, técnica…"></label>
         <p class="err" id="err" hidden></p>
@@ -1321,7 +1360,7 @@ function vistaSesion(rut) {
     <main class="wrap">
       <form id="f" novalidate>
         <label class="campo"><span>Fecha</span><input type="date" name="fecha" value="${ses.fecha}"></label>
-        <p class="nota">Toca ✓ al terminar cada serie: si la dejas vacía se rellena con lo de la última vez y empieza el descanso. Se guardan las series marcadas o con repeticiones escritas.</p>
+        <p class="nota">Toca ✓ al terminar cada serie: si la dejas vacía se rellena con lo de la última vez y empieza el descanso. Desliza una serie a la izquierda para fallo/recámara o borrarla.</p>
         ${ses.items.map((it, i) => {
           const prev = ultimoDe(it.ejercicioId);
           return `<section class="card pad ejer" style="--cat:${colorEj(it.ejercicioId)}">

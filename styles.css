@@ -394,18 +394,6 @@ body.descansando #app { padding-bottom: calc(230px + env(safe-area-inset-bottom)
 }
 #toast.on { opacity: 1; transform: translate(-50%, 0); }
 
-/* v11: botones −/+ bajo la serie activa */
-.serie .num { padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--muted); text-align: left; min-height: 42px; cursor: pointer; }
-.serie.activa .num { color: var(--accent); }
-.pasos + .serie, .rir-sel + .serie { border-top: 1px solid var(--line); }
-.pasos { display: flex; align-items: center; gap: 10px; padding: 2px 10px 10px; }
-.pasos-n { font-size: 12px; font-weight: 700; color: var(--accent); min-width: 0; flex: 0 0 auto; }
-.paso { display: flex; align-items: center; gap: 6px; flex: 1; justify-content: flex-end; }
-.paso span { font-size: 13px; font-weight: 600; color: var(--muted); margin-right: 2px; }
-.paso button { width: 46px; height: 42px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 24px; font-weight: 600; line-height: 1; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.paso button:active { background: var(--accent); border-color: var(--accent); color: #fff; }
-@media (max-width: 360px) { .pasos-n { display: none; } .paso button { width: 42px; } }
-
 /* v11: editar el ejercicio sin salir del entreno */
 .ejer h3 .editar-ej { width: 36px; height: 36px; margin: -6px -6px -6px 0; color: var(--muted); }
 .fila-btns { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -413,3 +401,39 @@ body.descansando #app { padding-bottom: calc(230px + env(safe-area-inset-bottom)
 .celebra .hoja p { margin: 0; }
 .hoja-cab { display: flex; align-items: center; justify-content: space-between; }
 .hoja-cab h2 { font-size: 20px; margin: 0; }
+
+/* v12: serie en una línea (− valor +) y acciones al deslizar a la izquierda */
+.series2 { overflow: hidden; padding: 0; }
+.ser-cab, .ser-front { display: grid; grid-template-columns: 22px 1fr 10px 1fr 42px; align-items: center; gap: 4px; }
+.ser-cab { padding: 8px 10px 2px 8px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.ser-cab span { text-align: center; }
+.ser-cab span:first-child { text-align: left; }
+.ser { position: relative; overflow: hidden; }
+.ser + .ser, .rir-sel + .ser { border-top: 1px solid var(--line); }
+.ser-front { position: relative; z-index: 1; background: var(--card); padding: 7px 10px 7px 8px; transition: transform .22s ease; touch-action: pan-y; }
+.ser-front.arrastrando { transition: none; }
+.ser .num { padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--muted); min-height: 42px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; cursor: pointer; line-height: 1.1; }
+.ser .num small { font-size: 9.5px; font-weight: 700; color: var(--accent); white-space: nowrap; }
+.ser .x { text-align: center; color: var(--muted); }
+.stp { display: flex; align-items: center; min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); height: 44px; }
+.stp input { flex: 1; min-width: 0; width: 100%; border: 0; background: transparent; text-align: center; padding: 0; min-height: 0; height: 100%; font-weight: 700; font-size: 16px; }
+.stp input:focus { outline: none; }
+.stp:focus-within { border-color: var(--accent); }
+.stp button { flex: 0 0 30px; height: 100%; border: 0; background: none; color: var(--muted); font-size: 20px; font-weight: 600; line-height: 1; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; border-radius: 11px; padding: 0; }
+.stp button:active { color: var(--accent); background: var(--accent-soft); }
+.ser.hecha .stp input { color: var(--pos); }
+.ser.hecha .check { background: var(--pos); border-color: var(--pos); color: #fff; }
+.ser .check { width: 42px; }
+.ser-acc { position: absolute; inset: 0 0 0 auto; display: flex; }
+.ser-acc button { width: 68px; border: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font: inherit; font-size: 11px; color: #fff; cursor: pointer; }
+.ser-acc button b { font-size: 15px; }
+.ser-acc .ico { width: 20px; height: 20px; }
+.acc-rir { background: #6b7280; }
+.acc-rir.fallo { background: #b45309; }
+.acc-pc { background: #2563eb; }
+.acc-pc[aria-pressed="false"] { background: #64748b; }
+.acc-borrar { background: #dc2626; }
+.acc-borrar:disabled { opacity: .35; cursor: default; }
+.rir-sel { padding: 8px 10px 10px; }
+.anadir-serie { justify-content: center; }
+@media (max-width: 350px) { .stp button { flex-basis: 24px; } .ser-cab, .ser-front { gap: 3px; } }
