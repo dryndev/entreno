@@ -942,7 +942,7 @@ function editorSeries(el, est, alCambiar = () => {}) {
             ${corp ? `<button type="button" class="acc-pc" data-pc="${i}" aria-pressed="${c}"><b>PC</b>${c ? 'quitar' : 'sumar'}</button>` : ''}
             <button type="button" class="acc-borrar" data-quitar="${i}" ${varias ? '' : 'disabled'}>${I.papelera}Borrar</button>
           </div>
-          <div class="ser-front">
+          <div class="ser-front"${deslizada === i ? ` style="transform: translateX(-${68 * (corp ? 3 : 2)}px)"` : ''}>
             <button type="button" class="num" data-num="${i}" aria-label="Serie ${i + 1}: más opciones (fallo, borrar…)" aria-expanded="${deslizada === i}"><span class="n">${i + 1}<span class="corona" hidden title="¡Sería récord!">${I.corona}</span></span>${marcas.map(m => `<small>${m}</small>`).join('')}</button>
             ${stepper('r', i, valorInput(s.r), p ? valorInput(p.r) : '10', 'Reps')}
             <span class="x">×</span>
@@ -1086,7 +1086,7 @@ function editorSeries(el, est, alCambiar = () => {}) {
   el.onclick = ev => {
     if (sinClick) { ev.preventDefault(); return; }
     const b = ev.target.closest('button');
-    if (!b) { if (deslizada !== -1 && !ev.target.closest('.ser-acc')) deslizar(-1); return; }
+    if (!b) { if (deslizada !== -1 && abierto === -1 && !ev.target.closest('.ser-acc')) deslizar(-1); return; }
     if (b.dataset.paso) { if (ev.detail === 0) paso(b.dataset.paso, +b.dataset.i, +b.dataset.d); return; }   // con teclado
     if (b.dataset.num) { const i = +b.dataset.num; deslizar(deslizada === i ? -1 : i); return; }
     if (b.dataset.hecha) {
@@ -1102,7 +1102,12 @@ function editorSeries(el, est, alCambiar = () => {}) {
         Descanso.empezar(est.descanso?.());
         recordEnVivo(est);
       }
-    } else if (b.dataset.rir) { const i = +b.dataset.rir; abierto = abierto === i ? -1 : i; }
+    } else if (b.dataset.rir) {
+      // Abre las opciones y la serie sigue deslizada; volver a tocarlo lo cierra todo
+      const i = +b.dataset.rir;
+      if (abierto === i) { abierto = -1; deslizada = -1; } else { abierto = i; deslizada = i; }
+      pintar(); return;
+    }
     else if (b.dataset.rirValor) { est.series[abierto].rir = +b.dataset.rirValor; abierto = -1; }
     else if (b.dataset.pc) { const s = est.series[+b.dataset.pc]; s.c = !conPC(s); }
     else if (b.dataset.quitar && est.series.length > 1) { est.series.splice(+b.dataset.quitar, 1); abierto = -1; }
