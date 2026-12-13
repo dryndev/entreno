@@ -1876,6 +1876,58 @@ function tarjetaRelativa(dias, mDia, color) {
   </div>`;
 }
 
+/**
+ * Cuánto puedes levantar a 1, 2, 3… 12 repeticiones.
+ * Estimado: con tu mejor 1RM estimado del periodo y la fórmula de Epley al revés (kg = 1RM ÷ (1 + reps/30)).
+ * Hecho: lo más pesado que has movido al menos esas repeticiones en el periodo.
+ */
+const REPS_TABLA = Array.from({ length: 12 }, (_, i) => i + 1);
+const kgParaReps = (rm, n) => (n === 1 ? rm : rm / (1 + n / 30));
+const medioKg = n => Math.round(n * 2) / 2;
+function tarjetaPorReps(lista, color, ej) {
+  const cab = `<h3>Cuánto puedes levantar según las repeticiones</h3><p class="desc">Estimado con tu mejor serie del periodo (fórmula de Epley). Los puntos huecos son lo más pesado que ya has hecho con esas repeticiones.</p>`;
+  let mejor = null;   // serie con el mejor 1RM estimado
+  const hecho = {};   // reps -> { kg, fecha }
+  for (const e of lista) for (const s of e.series) {
+    const kg = Math.max(0, cargaDe(s, e.fecha)), r = s.r || 0;
+    if (!(kg > 0 && r > 0)) continue;
+    const rm = r === 1 ? kg : kg * (1 + r / 30);
+    if (!mejor || rm > mejor.rm) mejor = { rm, kg, r, fecha: e.fecha };
+    for (const n of REPS_TABLA) if (r >= n && (!hecho[n] || kg > hecho[n].kg)) hecho[n] = { kg, fecha: e.fecha };
+  }
+  if (!mejor) return `<div class="card chart-card">${cab}${sinDatos()}</div>`;
+  const pc = ej.corporal ? pesoCorporalEn(hoyISO()) : null;   // en ejercicios con peso corporal, cuánto sería de extra hoy
+  const extra = kg => (pc ? ` (PC ${kg - pc.kg >= 0 ? '+' : '−'} ${fmtN(Math.abs(Math.round((kg - pc.kg) * 10) / 10))})` : '');
+  const filas = REPS_TABLA.map(n => ({ n, est: medioKg(kgParaReps(mejor.rm, n)), hecho: hecho[n] }));
+  // Gráfica: reps en el eje X, kilos en el Y (un solo eje)
+  const W = 340, H = 206, L = 40, R = 12, T = 22, B = 26;
+  const ys = filas.flatMap(f => [f.est, f.hecho?.kg]).filter(v => v > 0);
+  const { lo, hi, ticks } = escala(Math.min(...ys), Math.max(...ys));
+  const banda = (W - L - R) / REPS_TABLA.length;
+  const sx = n => L + banda * (n - 0.5);
+  const sy = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const camino = filas.map((f, i) => `${i ? 'L' : 'M'}${sx(f.n).toFixed(1)},${sy(f.est).toFixed(1)}`).join('');
+  const tip = f => `${f.n} rep${f.n > 1 ? 's' : ''}\nPodrías: ${fmtKg(f.est)}${extra(f.est)}${f.hecho ? `\nHecho: ${fmtKg(f.hecho.kg)} (${fechaCorta(f.hecho.fecha, true)})` : '\nAún no lo has probado'}`;
+  const svg = `<div class="grafico"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Kilos que podrías levantar de 1 a 12 repeticiones">
+    ${ticks.map(v => `<line class="grid" x1="${L}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}"/><text class="eje" x="${L - 6}" y="${sy(v) + 3.5}" text-anchor="end">${fmtEje(v)}</text>`).join('')}
+    <text class="eje" x="${L - 6}" y="${T - 10}" text-anchor="end">kg</text>
+    <text class="eje" x="${L - 6}" y="${H - 8}" text-anchor="end">reps</text>
+    ${filas.map(f => `<text class="eje" x="${sx(f.n)}" y="${H - 8}" text-anchor="middle">${f.n}</text>`).join('')}
+    <line class="cruz" y1="${T}" y2="${H - B}" x1="0" x2="0" visibility="hidden"/>
+    <path class="linea" d="${camino}" style="stroke:${color}"/>
+    ${filas.map(f => `<circle class="marca" cx="${sx(f.n)}" cy="${sy(f.est)}" r="4" style="fill:${color}"/>`).join('')}
+    ${filas.filter(f => f.hecho).map(f => `<circle class="hecho" cx="${sx(f.n)}" cy="${sy(f.hecho.kg)}" r="5"/>`).join('')}
+    ${filas.map(f => `<rect class="hit" x="${L + banda * (f.n - 1)}" y="${T}" width="${banda}" height="${H - T - B}" data-cx="${sx(f.n)}" data-cy="${sy(Math.max(f.est, f.hecho?.kg || 0))}" data-tip="${esc(tip(f))}"/>`).join('')}
+  </svg><div class="tip" hidden></div></div>
+  <div class="leyenda" style="margin:6px 4px 0"><span><i class="punto" style="--cat:${color}"></i>Podrías levantar</span><span><i class="anillo"></i>Ya lo has hecho</span></div>`;
+  const base = `<p class="nota" style="padding:0 4px 8px">Basado en <b>${fmtN(mejor.r)} × ${fmtKg(mejor.kg)}</b> del ${fechaCorta(mejor.fecha, true)} → 1RM ≈ <b>${fmtKg(medioKg(mejor.rm))}</b>${extra(medioKg(mejor.rm))}.</p>`;
+  const rapidos = `<div class="tiles por-reps">${[1, 5, 10].map(n => tile(`${n} rep${n > 1 ? 's' : ''}`, fmtKg(filas[n - 1].est), filas[n - 1].hecho ? `hecho ${fmtKg(filas[n - 1].hecho.kg)}` : 'sin probar')).join('')}</div>`;
+  return `<div class="card chart-card">${cab}${rapidos}${base}${svg}
+    ${tablaDatos(['Reps', 'Podrías', 'Lo mejor hecho'], filas.map(f => [f.n, fmtKg(f.est) + extra(f.est), f.hecho ? `${fmtKg(f.hecho.kg)} · ${fechaCorta(f.hecho.fecha, true)}` : '—']))}
+    <p class="nota" style="padding:8px 4px 0">Es una estimación: suele acertar bien entre 1 y 10 reps; más allá se desvía. Las series al fallo dan la estimación más fiable.</p>
+  </div>`;
+}
+
 function vistaProgresoEjercicio(ej) {
   const r = rangoProgreso(P.rango);
   const todos = entrenosDe(ej.id);
@@ -1920,6 +1972,7 @@ function vistaProgresoEjercicio(ej) {
       <h3>1RM estimado</h3><p class="desc">Lo que podrías levantar a una repetición (fórmula de Epley)</p>
       ${graficoLinea({ puntos: puntos('rm'), color, fmtY: fmtKg, nombre: '1RM estimado' })}
     </div>
+    ${tarjetaPorReps(lista, color, ej)}
     ${tarjetaRelativa(dias, mDia, color)}`}
     ${!sinPeso ? `<div class="card chart-card">
       <h3>Volumen por sesión</h3><p class="desc">Kilos × repeticiones de todas las series</p>

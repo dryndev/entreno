@@ -459,3 +459,10 @@ body.descansando #app { padding-bottom: calc(230px + env(safe-area-inset-bottom)
 
 /* v14: subtitulo de la lista de ejercicios */
 .subtit { font-size: 13px; font-weight: 700; color: var(--text2); padding: 4px 4px 0; }
+
+/* v18: peso según repeticiones */
+.grafico circle.hecho { fill: var(--card); stroke: var(--text); stroke-width: 2; pointer-events: none; }
+.leyenda .anillo { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--text); box-sizing: border-box; display: inline-block; }
+.tiles.por-reps { margin: 0 0 10px; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.tiles.por-reps .tile { padding: 10px 10px; min-width: 0; }
+.tiles.por-reps .val { font-size: 18px; white-space: nowrap; }
