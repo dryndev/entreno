@@ -483,3 +483,10 @@ details.perfil > summary { cursor: pointer; font-weight: 700; color: var(--text2
 .enlace-comp { margin-top: 12px; }
 .enlace-comp .ico-comp { color: var(--accent); display: grid; place-items: center; }
 .enlace-comp .der { font-size: 22px; color: var(--muted); }
+
+/* v22: con qué se compara cada ejercicio */
+.comparar-con { display: grid; gap: 4px; }
+.fila-comp { display: grid; grid-template-columns: 1fr 150px; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.fila-comp span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fila-comp select { font: inherit; font-size: 14px; padding: 7px 8px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--card); color: var(--text); min-width: 0; }
+h3 small.como { font-size: 12px; font-weight: 600; color: var(--muted); }

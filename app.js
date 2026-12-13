@@ -2068,7 +2068,10 @@ const LEVANTAMIENTOS = {
   militar: { nombre: 'Press militar', re: /militar|overhead|\bohp\b/i, excl: /mancuerna|m[aá]quina|sentado/i, h: [0.35, 0.55, 0.75, 1, 1.35], m: [0.2, 0.35, 0.5, 0.75, 1] },
   remo: { nombre: 'Remo con barra', re: /remo con barra|barbell row|pendlay/i, excl: /mancuerna|m[aá]quina/i, h: [0.5, 0.75, 1, 1.5, 1.75], m: [0.25, 0.4, 0.65, 0.9, 1.2] },
 };
-const levantamientoDe = ej => Object.values(LEVANTAMIENTOS).find(l => l.re.test(ej.nombre) && !l.excl.test(ej.nombre)) || null;
+/** Con qué levantamiento se compara cada ejercicio: lo eliges tú (se guarda en este móvil) o se adivina por el nombre */
+const levantamientoAuto = ej => Object.keys(LEVANTAMIENTOS).find(k => LEVANTAMIENTOS[k].re.test(ej.nombre) && !LEVANTAMIENTOS[k].excl.test(ej.nombre)) || null;
+const claveComparar = ej => { const m = leerLocal('compararCon', {}) || {}; return ej.id in m ? (m[ej.id] || null) : levantamientoAuto(ej); };
+const levantamientoDe = ej => LEVANTAMIENTOS[claveComparar(ej)] || null;
 /** Kilos de cada nivel para un sexo, peso corporal y edad. La fuerza crece menos que el peso (exponente 2/3) y baja ~1 % al año a partir de los 35. */
 function nivelesKg(lev, s, pc, edad) {
   const ref = s === 'h' ? 80 : 62;
@@ -2261,15 +2264,23 @@ function vistaComparativa() {
           <span class="pista"><span class="relleno" style="display:block;width:${i.v}%"></span></span><span class="v">${fmtPct(i.v)}</span></div>`).join('')}</div>
       </div>`;
     // Fuerza
-    const ejs = vivos('ejercicios').map(ej => ({ ej, lev: levantamientoDe(ej), mejor: mejorRMReciente(ej) })).filter(x => x.lev && x.mejor).sort((a, b) => b.mejor.rm - a.mejor.rm);
-    cuerpo += `<h2 class="sec">Fuerza</h2>`;
+    const conDatos = vivos('ejercicios').map(ej => ({ ej, lev: levantamientoDe(ej), mejor: mejorRMReciente(ej) })).filter(x => x.mejor)
+      .sort((a, b) => !!b.lev - !!a.lev || b.mejor.rm - a.mejor.rm);
+    const ejs = conDatos.filter(x => x.lev);
+    cuerpo += `<h2 class="sec">Fuerza</h2>
+      <div class="card pad comparar-con">
+        <p class="nota" style="padding:0 0 6px">Elige con qué levantamiento se compara cada uno de tus ejercicios (p. ej. tu máquina de pecho con el press de banca).</p>
+        ${conDatos.length ? conDatos.map(({ ej }) => `<label class="fila-comp"><span>${esc(ej.nombre)}</span>
+          <select data-comparar="${ej.id}"><option value="">No comparar</option>${Object.entries(LEVANTAMIENTOS).map(([k, l]) => `<option value="${k}" ${claveComparar(ej) === k ? 'selected' : ''}>${l.nombre}</option>`).join('')}</select></label>`).join('')
+          : '<p class="nota" style="padding:0">Registra algún ejercicio con peso para compararlo.</p>'}
+      </div>`;
     if (!ultimo) cuerpo += `<div class="card pad nota">Apunta tu peso en «Peso» para comparar tu fuerza con la de gente de tu peso.</div>`;
-    else if (!ejs.length) cuerpo += `<div class="card pad nota">Se compara press de banca, sentadilla, peso muerto, press militar y remo con barra. Registra alguno (con barra) para verlo aquí.</div>`;
     else cuerpo += ejs.map(({ ej, lev, mejor }) => {
       const nv = nivelesKg(lev, p.sexo, ultimo.kg, edad), nvO = nivelesKg(lev, sx.otro, ultimo.kg, edad);
       const masQue = Math.round((mejor.rm / nv[0] - 1) * 100);
       return `<div class="card chart-card">
-        <h3>${esc(ej.nombre)}</h3>
+        <h3>${esc(ej.nombre)}${claveComparar(ej) === levantamientoAuto(ej) ? '' : ` <small class="como">como ${lev.nombre.toLowerCase()}</small>`}</h3>
+        ${claveComparar(ej) === levantamientoAuto(ej) ? '' : `<p class="desc">Ojo: los niveles son de ${lev.nombre.toLowerCase()} con barra. En máquina, poleas o mancuernas los kilos no equivalen exactamente: tómalo como referencia aproximada.</p>`}
         <p class="desc">1RM estimado ${fmtKg(medioKg(mejor.rm))} (${fechaCorta(mejor.fecha, true)}): <b>${textoNivel(mejor.rm, nv)}</b> para ${sx.pl} de tu peso y edad; ${textoNivel(mejor.rm, nvO)} para ${otro.pl}.
           ${masQue > 0 ? `Levantas un ${fmtPct(masQue)} más que alguien de tu sexo, peso y edad sin entrenar (${fmtKg(nv[0])}).` : ''}</p>
         ${graficoFuerza(nv, nvO, p.sexo, mejor.rm)}
@@ -2286,7 +2297,15 @@ function vistaComparativa() {
       ${cuerpo}
     </main>
     ${nav('peso')}`;
-  return { html, formulario: true, bind() { bindPerfil(render); } };
+  return { html, formulario: true, bind() {
+    bindPerfil(render);
+    $$('[data-comparar]').forEach(sel => sel.onchange = () => {
+      const m = leerLocal('compararCon', {}) || {};
+      m[sel.dataset.comparar] = sel.value;
+      guardarLocal('compararCon', m);
+      const y = scrollY; render(); scrollTo(0, y);
+    });
+  } };
 }
 const enlaceComparativa = () => `<a class="card fila enlace-comp" href="#/comparativa"><span class="ico-comp">${I.progreso}</span>
   <div class="cuerpo"><div class="tit">Tú frente a España</div><div class="sub">${comparaActiva() ? 'Estatura, IMC, actividad y fuerza comparadas' : 'Compara tu estatura, peso y fuerza con la población'}</div></div><span class="der">›</span></a>`;
