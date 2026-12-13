@@ -1,12 +1,21 @@
 // Service worker: guarda la app en el móvil para que abra sin conexión.
 // Cada vez que se cambie algún archivo de la app, hay que subir el número de VERSION:
 // los móviles detectan la versión nueva y muestran el aviso "Actualizar".
-const VERSION = 'entreno-v19';
+const VERSION = 'entreno-v20';
 const ARCHIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   // cache: 'reload' = saltarse la caché HTTP del navegador y bajar siempre lo último
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(ARCHIVOS.map(u => new Request(u, { cache: 'reload' })))));
+  // Si algún archivo llega vacío o con error (a veces el servidor lo sirve mal unos minutos), la instalación
+  // falla y el móvil sigue con la versión anterior: lo vuelve a intentar más tarde en vez de quedarse en negro.
+  e.waitUntil((async () => {
+    const c = await caches.open(VERSION);
+    for (const u of ARCHIVOS) {
+      const r = await fetch(new Request(u, { cache: 'reload' }));
+      if (!r.ok || (await r.clone().blob()).size === 0) throw new Error(`Archivo vacío o con error: ${u}`);
+      await c.put(u, r);
+    }
+  })());
 });
 
 // La app manda este mensaje cuando el usuario pulsa "Actualizar"
