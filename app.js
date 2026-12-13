@@ -963,11 +963,13 @@ function editorSeries(el, est, alCambiar = () => {}) {
     if (campo === 'r') {
       const base = aNum(s.r) ?? (p ? p.r : 0);
       s.r = Math.max(0, redondea2(base + d)) || '';
+      s.editada = true;
     } else {
       const c = !!est.corporal?.() && conPC(s);
       const base = (c ? aNumSigno(s.kg) : aNum(s.kg)) ?? (p?.kg || 0);
       const n = redondea2(base + d);
       s.kg = c ? n : Math.max(0, n);
+      s.editada = true;
       if (s.c === undefined && p?.c !== undefined) s.c = p.c;
     }
     const inp = $(`[data-${campo}="${i}"]`, el);
@@ -1078,8 +1080,8 @@ function editorSeries(el, est, alCambiar = () => {}) {
 
   el.oninput = ev => {
     const t = ev.target;
-    if (t.dataset.r) est.series[+t.dataset.r].r = t.value;
-    if (t.dataset.kg) est.series[+t.dataset.kg].kg = t.value;
+    if (t.dataset.r) Object.assign(est.series[+t.dataset.r], { r: t.value, editada: true });
+    if (t.dataset.kg) Object.assign(est.series[+t.dataset.kg], { kg: t.value, editada: true });
     coronas();
     alCambiar();
   };
@@ -1108,10 +1110,10 @@ function editorSeries(el, est, alCambiar = () => {}) {
       if (abierto === i) { abierto = -1; deslizada = -1; } else { abierto = i; deslizada = i; }
       pintar(); return;
     }
-    else if (b.dataset.rirValor) { est.series[abierto].rir = +b.dataset.rirValor; abierto = -1; }
-    else if (b.dataset.pc) { const s = est.series[+b.dataset.pc]; s.c = !conPC(s); }
+    else if (b.dataset.rirValor) { Object.assign(est.series[abierto], { rir: +b.dataset.rirValor, editada: true }); abierto = -1; }
+    else if (b.dataset.pc) { const s = est.series[+b.dataset.pc]; s.c = !conPC(s); s.editada = true; }
     else if (b.dataset.quitar && est.series.length > 1) { est.series.splice(+b.dataset.quitar, 1); abierto = -1; }
-    else if ('mas' in b.dataset) { const u = est.series.at(-1); est.series.push({ r: u?.r ?? '', kg: u?.kg ?? '', c: u?.c, rir: u?.rir, hecha: false }); }
+    else if ('mas' in b.dataset) { const u = est.series.at(-1); est.series.push({ r: u?.r ?? '', kg: u?.kg ?? '', c: u?.c, rir: u?.rir, hecha: false, editada: true }); }
     else return;
     deslizada = -1;
     pintar(); alCambiar();
@@ -1161,11 +1163,13 @@ function avisoRecord(nombre, prs) {
 /** Valida y convierte las series. soloUsadas: solo las marcadas ✓ o con reps escritas.
  *  corporal: el ejercicio suma el peso corporal (se guarda c: true/false en cada serie).
  *  rirDe(s, i): fallo/recámara de cada serie (se guarda como rir). */
+/** Serie que cuenta al guardar: marcada ✓, tocada, o escrita a mano (las rellenadas con lo de la última vez y sin tocar, no) */
+const usada = s => s.hecha || s.editada || (!s.pre && !!String(s.r ?? '').trim());
 function limpiarSeries(series, soloUsadas, corporal, rirDe = s => s.rir ?? 0) {
   const out = [];
   for (const [i, s] of series.entries()) {
     const rTxt = String(s.r ?? '').trim(), kTxt = String(s.kg ?? '').trim();
-    if (soloUsadas && !s.hecha && !rTxt) continue;
+    if (soloUsadas && !usada(s)) continue;
     if (!rTxt && !kTxt) continue;
     const r = aNum(rTxt);
     if (!(r > 0)) return { error: 'Revisa las repeticiones: un número, con decimales si quieres (p. ej. 10 u 8,5).' };
@@ -1233,7 +1237,7 @@ function aplicarSugerencia(est, ejId, prev) {
   sug.series.forEach((x, i) => {
     const s = est.series[i] || (est.series[i] = { r: '', kg: '', hecha: false });
     if (s.hecha) return;
-    s.r = x.r; s.kg = x.kg; if (x.c !== undefined) s.c = x.c;
+    s.r = x.r; s.kg = x.kg; s.editada = true; if (x.c !== undefined) s.c = x.c;
   });
 }
 
@@ -1337,7 +1341,8 @@ function vistaRegistrar(e) {
         ejSel = b.dataset.ej;
         pintarCats();
         const prev = pintarUltima();
-        if (prev && !tocado) est.series = prev.series.map(s => ({ r: s.r, kg: s.kg, c: s.c, hecha: false }));
+        const sinTocar = est.series.every(s => !s.hecha && !s.editada && (s.pre || !String(s.r ?? '').trim() && !String(s.kg ?? '').trim()));
+        if (prev && !e && sinTocar) est.series = prev.series.map(s => ({ r: s.r, kg: s.kg, c: s.c, hecha: false, pre: true }));
         pintarEditor();
         if (!e) guardarLocal('borrador', { fecha: f.fecha.value, ejSel, catFiltro, series: est.series, nota: f.nota.value });
       };
@@ -1378,7 +1383,9 @@ function vistaRegistrar(e) {
         const fecha = f.fecha.value;
         if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return fallo('Elige una fecha.');
         if (!ejSel) return fallo('Elige un ejercicio.');
-        const res = limpiarSeries(est.series, false, est.corporal(), (s, i) => s.rir ?? rirInicial(ejSel, est.previas, i));
+        // Si hay series rellenadas sin tocar y otras hechas o tocadas, solo se guardan estas; si no tocaste nada, se guarda todo
+        const soloUsadas = est.series.some(s => s.pre) && est.series.some(usada);
+        const res = limpiarSeries(est.series, soloUsadas, est.corporal(), (s, i) => s.rir ?? rirInicial(ejSel, est.previas, i));
         if (res.error) return fallo(res.error);
         if (!res.series.length) return fallo('Añade al menos una serie con repeticiones.');
         const reg = { id: e?.id || uid(), ejercicioId: ejSel, fecha, series: res.series, nota: f.nota.value.trim(), creado: e?.creado || ahora(), borrado: false };
@@ -1406,7 +1413,7 @@ function nuevaSesion(rut) {
     items: rut.ejercicios.filter(id => S.ejercicios[id] && !S.ejercicios[id].borrado).map(id => {
       const prev = ultimoDe(id);
       const n = prev ? prev.series.length : 3;
-      return { ejercicioId: id, series: Array.from({ length: n }, (_, i) => ({ r: '', kg: '', c: prev?.series[i]?.c, hecha: false })) };
+      return { ejercicioId: id, series: Array.from({ length: n }, (_, i) => { const x = prev?.series[i]; return x ? { r: x.r, kg: x.kg, c: x.c, hecha: false, pre: true } : { r: '', kg: '', hecha: false }; }) };
     }),
   };
 }
@@ -1420,7 +1427,7 @@ function vistaSesion(rut) {
     <main class="wrap">
       <form id="f" novalidate>
         <label class="campo"><span>Fecha</span><input type="date" name="fecha" value="${ses.fecha}"></label>
-        <p class="nota">Toca ✓ al terminar cada serie: si la dejas vacía se rellena con lo de la última vez y empieza el descanso. Desliza una serie a la izquierda para fallo/recámara o borrarla. «<b>2 rec.</b>» bajo el número = paraste pudiendo hacer 2 más (sin nada = al fallo); la corona, que sería récord.</p>
+        <p class="nota">Cada ejercicio empieza con lo de la última vez. Toca ✓ al terminar cada serie (se guardan las marcadas o las que cambies) y empieza el descanso. Desliza una serie a la izquierda para fallo/recámara o borrarla. «<b>2 rec.</b>» bajo el número = paraste pudiendo hacer 2 más (sin nada = al fallo); la corona, que sería récord.</p>
         ${ses.items.map((it, i) => {
           const prev = ultimoDe(it.ejercicioId);
           return `<section class="card pad ejer" style="--cat:${colorEj(it.ejercicioId)}">
