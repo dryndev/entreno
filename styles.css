@@ -404,13 +404,13 @@ body.descansando #app { padding-bottom: calc(230px + env(safe-area-inset-bottom)
 
 /* v12: serie en una línea (− valor +) y acciones al deslizar a la izquierda */
 .series2 { overflow: hidden; padding: 0; }
-.ser-cab, .ser-front { display: grid; grid-template-columns: 22px 1fr 10px 1fr 42px; align-items: center; gap: 4px; }
+.ser-cab, .ser-front { display: grid; grid-template-columns: 24px 1fr 10px 1fr 42px 14px; align-items: center; gap: 4px; }
 .ser-cab { padding: 8px 10px 2px 8px; font-size: 12px; font-weight: 700; color: var(--muted); }
 .ser-cab span { text-align: center; }
 .ser-cab span:first-child { text-align: left; }
 .ser { position: relative; overflow: hidden; }
 .ser + .ser, .rir-sel + .ser { border-top: 1px solid var(--line); }
-.ser-front { position: relative; z-index: 1; background: var(--card); padding: 7px 10px 7px 8px; transition: transform .22s ease; touch-action: pan-y; }
+.ser-front { position: relative; z-index: 1; background: var(--card); padding: 7px 2px 7px 8px; transition: transform .22s ease; touch-action: pan-y; }
 .ser-front.arrastrando { transition: none; }
 .ser .num { padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--muted); min-height: 42px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; cursor: pointer; line-height: 1.1; }
 .ser .num small { font-size: 9.5px; font-weight: 700; color: var(--accent); white-space: nowrap; }
@@ -437,3 +437,21 @@ body.descansando #app { padding-bottom: calc(230px + env(safe-area-inset-bottom)
 .rir-sel { padding: 8px 10px 10px; }
 .anadir-serie { justify-content: center; }
 @media (max-width: 350px) { .stp button { flex-basis: 24px; } .ser-cab, .ser-front { gap: 3px; } }
+
+/* v13: separación, corona de récord y pista de deslizar */
+.anadir-serie { margin-top: 12px; }
+.ser .num { position: relative; }
+.ser .num small { font-size: 11px; }
+.corona { position: absolute; top: -6px; left: 9px; color: var(--gold, #e0a100); line-height: 0; filter: drop-shadow(0 1px 1px rgba(0,0,0,.35)); }
+.corona[hidden] { display: none; }
+.grip { padding: 0; border: 0; background: none; color: var(--muted); opacity: .9; height: 44px; display: grid; place-items: center; cursor: pointer; }
+.ser.record .stp { border-color: var(--gold, #e0a100); box-shadow: 0 0 0 1px var(--gold, #e0a100) inset; }
+.pista-desliza { animation: asoma 1.4s ease-in-out 1; }
+@keyframes asoma { 0%, 100% { transform: translateX(0); } 35%, 60% { transform: translateX(-90px); } }
+
+/* v13: filas de categorías y ejercicios que se deslizan de lado */
+.chips.desliza { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; margin-right: -16px; padding-right: 32px; scroll-padding-left: 16px;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent); }
+.chips.desliza::-webkit-scrollbar { display: none; }
+.chips.desliza.al-final { -webkit-mask-image: none; mask-image: none; }
+.chips.desliza > * { flex: 0 0 auto; white-space: nowrap; }

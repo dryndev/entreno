@@ -100,6 +100,8 @@ const I = {
   historial: svg('<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>'),
   progreso: svg('<path d="M3 20h18M6 16l4-5 3 3 6-8"/>'),
   papelera: svg('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>'),
+  desliza: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 6l-6 6 6 6M19 6l-6 6 6 6"/></svg>',
+  corona: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg>',
   lapiz: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
   peso: svg('<path d="M5 7h14l2 13H3z"/><circle cx="12" cy="4" r="2"/><path d="M12 11v4"/>'),
   ejercicios: svg('<path d="M6 7v10M18 7v10M3 9v6M21 9v6M6 12h12"/>'),
@@ -933,7 +935,7 @@ function editorSeries(el, est, alCambiar = () => {}) {
     el.innerHTML = `${infoPC}<div class="card series2"><div class="ser-cab"><span>#</span><span>Reps</span><span></span><span>${corp ? 'Kg extra' : 'Kg'}</span><span>Hecha</span></div>
       ${est.series.map((s, i) => {
         const p = pista(i), c = corp && conPC(s), rir = rirDe(s, i);
-        const marcas = [rir ? `R${rir}` : '', corp && !c ? 'sin PC' : ''].filter(Boolean);
+        const marcas = [rir ? `+${rir}` : '', corp && !c ? 'sin PC' : ''].filter(Boolean);
         return `<div class="ser ${s.hecha ? 'hecha' : ''} ${deslizada === i ? 'abierta' : ''}" data-fila="${i}">
           <div class="ser-acc">
             <button type="button" class="acc-rir ${rir ? '' : 'fallo'}" data-rir="${i}">${rir ? `<b>+${rir}</b>recámara` : '<b>Fallo</b>cambiar'}</button>
@@ -941,17 +943,19 @@ function editorSeries(el, est, alCambiar = () => {}) {
             <button type="button" class="acc-borrar" data-quitar="${i}" ${varias ? '' : 'disabled'}>${I.papelera}Borrar</button>
           </div>
           <div class="ser-front">
-            <button type="button" class="num" data-num="${i}" aria-label="Serie ${i + 1}: más opciones (fallo, borrar…)" aria-expanded="${deslizada === i}">${i + 1}${marcas.map(m => `<small>${m}</small>`).join('')}</button>
+            <button type="button" class="num" data-num="${i}" aria-label="Serie ${i + 1}: más opciones (fallo, borrar…)" aria-expanded="${deslizada === i}">${i + 1}<span class="corona" hidden title="¡Sería récord!">${I.corona}</span>${marcas.map(m => `<small>${m}</small>`).join('')}</button>
             ${stepper('r', i, valorInput(s.r), p ? valorInput(p.r) : '10', 'Reps')}
             <span class="x">×</span>
             ${stepper('kg', i, valorInput(s.kg), c ? (p && p.kg ? aInputNum(p.kg) : '+0') : p && p.kg ? aInputNum(p.kg) : '—', c ? 'Kg extra' : 'Kg')}
             <button type="button" class="check" data-hecha="${i}" aria-pressed="${!!s.hecha}" aria-label="Serie ${i + 1} hecha: empezar descanso">${I.check}</button>
+            <button type="button" class="grip" data-num="${i}" tabindex="-1" aria-hidden="true">${I.desliza}</button>
           </div></div>
         ${abierto === i ? `<div class="rir-sel" role="group" aria-label="Serie ${i + 1}: ¿al fallo o cuántas guardaste?">
           ${OPCIONES_RIR.map(n => `<button type="button" class="chip ${n === rir ? 'on' : ''}" data-rir-valor="${n}">${n ? `${n}${n === 5 ? '+' : ''}` : 'Al fallo'}</button>`).join('')}
           <small>en la recámara</small></div>` : ''}`;
       }).join('')}</div>
       <button class="btn ancho anadir-serie" type="button" data-mas>${I.mas} Añadir serie</button>`;
+    coronas();
   }
   /** Suma d a las reps o a los kg de la serie i. Si está vacía, parte de lo de la última vez. */
   function paso(campo, i, d) {
@@ -968,7 +972,38 @@ function editorSeries(el, est, alCambiar = () => {}) {
     }
     const inp = $(`[data-${campo}="${i}"]`, el);
     if (inp) inp.value = valorInput(s[campo]);
+    coronas();
     alCambiar();
+  }
+  /** Mejores marcas anteriores del ejercicio (sin contar el entreno que se está editando) */
+  function mejorPrevio() {
+    const id = est.ejId?.();
+    if (!id) return null;
+    const otros = entrenosDe(id).filter(x => x.id !== est.excluirId);
+    if (!otros.length) return null;
+    const mp = { pesoMax: 0, rm: 0, repsMax: 0 };
+    for (const e of otros) { const m = metricas(e); for (const k in mp) mp[k] = Math.max(mp[k], m[k]); }
+    return mp;
+  }
+  /** Corona en las series que, con lo escrito, batirían el peso máximo o el 1RM (o las reps, si no lleva peso) */
+  function coronas() {
+    const mp = mejorPrevio(), corp = !!est.corporal?.(), fecha = est.fecha?.() || hoyISO();
+    est.series.forEach((s, i) => {
+      let rec = false;
+      const r = aNum(s.r) || 0;
+      if (mp && r > 0) {
+        const c = corp && conPC(s);
+        const carga = Math.max(0, cargaDe({ kg: (c ? aNumSigno(s.kg) : aNum(s.kg)) || 0, c }, fecha));
+        if (mp.pesoMax > 0) {
+          const rm = carga > 0 ? Math.round((r === 1 ? carga : carga * (1 + r / 30)) * 10) / 10 : 0;
+          rec = carga > mp.pesoMax + 1e-9 || rm > mp.rm + 1e-9;
+        } else rec = carga === 0 && r > mp.repsMax + 1e-9;
+      }
+      const f = $(`[data-fila="${i}"]`, el);
+      if (!f) return;
+      $('.corona', f).hidden = !rec;
+      f.classList.toggle('record', rec);
+    });
   }
   const fila = i => $(`[data-fila="${i}"]`, el);
   const anchoAcc = f => $('.ser-acc', f).offsetWidth;
@@ -1045,6 +1080,7 @@ function editorSeries(el, est, alCambiar = () => {}) {
     const t = ev.target;
     if (t.dataset.r) est.series[+t.dataset.r].r = t.value;
     if (t.dataset.kg) est.series[+t.dataset.kg].kg = t.value;
+    coronas();
     alCambiar();
   };
   el.onclick = ev => {
@@ -1076,6 +1112,13 @@ function editorSeries(el, est, alCambiar = () => {}) {
     pintar(); alCambiar();
   };
   pintar();
+  // Las dos primeras veces, la primera serie se asoma a la izquierda para enseñar que se puede deslizar
+  const vistas = leerLocal('pistaDeslizar', 0) || 0;
+  if (vistas < 2 && !editorSeries.pistaHecha && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    editorSeries.pistaHecha = true;   // una vez por cada vez que se abre la app
+    guardarLocal('pistaDeslizar', vistas + 1);
+    setTimeout(() => $('[data-fila="0"] .ser-front', el)?.classList.add('pista-desliza'), 700);
+  }
 }
 
 /** Al marcar ✓: si lo hecho hasta ahora en este ejercicio supera un récord, avisa al momento (una vez por métrica). */
@@ -1202,6 +1245,7 @@ function vistaRegistrar(e) {
     previas: null,
     ejId: () => ejSel,
     sinAvisos: !!e,   // al editar un entreno ya guardado, sus récords ya cuentan
+    excluirId: e?.id, // y para las coronas se compara con los demás
     descanso: () => (ejSel ? descansoDe(ejSel) : undefined),
     corporal: () => !!(ejSel && ejercicio(ejSel).corporal),
     fecha: () => $('#f')?.fecha.value || hoyISO(),
@@ -1217,10 +1261,10 @@ function vistaRegistrar(e) {
         <label class="campo"><span>Fecha</span>
           <input type="date" name="fecha" value="${e?.fecha || borrador?.fecha || registroFecha || hoyISO()}" required></label>
         <fieldset><legend>Ejercicio</legend>
-          <div class="chips" id="cats"></div>
-          <div class="chips" id="ejs"></div>
-          <div class="fila-btns"><button class="btn peq" type="button" id="nuevo-ej">${I.mas} Nuevo ejercicio</button>
-            <button class="btn peq" type="button" id="editar-ej" hidden>${I.lapiz} Editar este ejercicio</button></div>
+          <div class="chips desliza" id="cats"></div>
+          <div class="chips desliza" id="ejs"></div>
+          <div class="fila-btns"><button class="btn peq" type="button" id="nuevo-ej">${I.mas} Nuevo</button>
+            <button class="btn peq" type="button" id="editar-ej" hidden>${I.lapiz} Editar ejercicio</button></div>
           <div class="card pad" id="form-ej" hidden style="display:grid;gap:10px">
             <input id="ne-nombre" maxlength="60" placeholder="Nombre del ejercicio (p. ej. Press de pecho)">
             <select id="ne-cat">${cats.map(c => `<option value="${c.id}">${esc(c.nombre)}</option>`).join('')}</select>
@@ -1231,7 +1275,7 @@ function vistaRegistrar(e) {
         </fieldset>
         <fieldset><legend>Series <span id="desc-info" style="font-weight:500;color:var(--muted)"></span></legend>
           <div id="editor"></div>
-          <p class="nota">Toca ✓ al acabar cada serie para empezar el descanso. Desliza una serie a la izquierda (o toca su número) para marcar fallo o recámara, o borrarla.</p>
+          <p class="nota">Toca ✓ al acabar cada serie para empezar el descanso. Desliza una serie a la izquierda (o toca su número) para marcar fallo o recámara, o borrarla. El <b>+2</b> bajo el número = te guardaste 2 en la recámara (sin nada = al fallo). La corona avisa de que esa serie sería récord.</p>
         </fieldset>
         <label class="campo"><span>Nota (opcional)</span><input name="nota" maxlength="200" value="${esc(e?.nota || borrador?.nota || '')}" placeholder="Sensaciones, técnica…"></label>
         <p class="err" id="err" hidden></p>
@@ -1258,7 +1302,16 @@ function vistaRegistrar(e) {
         $('#ejs').innerHTML = lista.length ? lista.map(x => `<button type="button" class="chip ${ejSel === x.id ? 'on' : ''}" data-ej="${x.id}" style="--cat:${colorEj(x.id)}">${catFiltro ? '' : '<i class="punto"></i>'}${esc(x.nombre)}</button>`).join('')
           : '<p class="nota">No hay ejercicios en esta categoría todavía.</p>';
         if (catFiltro) $('#ne-cat').value = catFiltro;
+        for (const fila of [$('#cats'), $('#ejs')]) {
+          const on = $('.chip.on', fila);   // que el elegido quede a la vista sin mover la página
+          if (on && (on.offsetLeft + on.offsetWidth > fila.scrollLeft + fila.clientWidth || on.offsetLeft < fila.scrollLeft)) fila.scrollLeft = on.offsetLeft - 16;
+          difuminado(fila);
+        }
       }
+      // Filas deslizables: el difuminado de la derecha solo sale si queda algo por ver
+      const difuminado = fila => fila.classList.toggle('al-final', fila.scrollLeft + fila.clientWidth >= fila.scrollWidth - 4);
+      $('#cats').onscroll = ev => difuminado(ev.target);
+      $('#ejs').onscroll = ev => difuminado(ev.target);
       function pintarUltima() {
         const prev = ejSel ? ultimoDe(ejSel, e?.id) : null;
         $('#editar-ej').hidden = !ejSel;
@@ -1360,7 +1413,7 @@ function vistaSesion(rut) {
     <main class="wrap">
       <form id="f" novalidate>
         <label class="campo"><span>Fecha</span><input type="date" name="fecha" value="${ses.fecha}"></label>
-        <p class="nota">Toca ✓ al terminar cada serie: si la dejas vacía se rellena con lo de la última vez y empieza el descanso. Desliza una serie a la izquierda para fallo/recámara o borrarla.</p>
+        <p class="nota">Toca ✓ al terminar cada serie: si la dejas vacía se rellena con lo de la última vez y empieza el descanso. Desliza una serie a la izquierda para fallo/recámara o borrarla. <b>+2</b> bajo el número = 2 en la recámara; la corona, que sería récord.</p>
         ${ses.items.map((it, i) => {
           const prev = ultimoDe(it.ejercicioId);
           return `<section class="card pad ejer" style="--cat:${colorEj(it.ejercicioId)}">
