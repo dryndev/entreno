@@ -404,10 +404,10 @@ body.descansando #app { padding-bottom: calc(230px + env(safe-area-inset-bottom)
 
 /* v12: serie en una línea (− valor +) y acciones al deslizar a la izquierda */
 .series2 { overflow: hidden; padding: 0; }
-.ser-cab, .ser-front { display: grid; grid-template-columns: 24px 1fr 10px 1fr 42px 14px; align-items: center; gap: 4px; }
-.ser-cab { padding: 8px 10px 2px 8px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.ser-cab, .ser-front { display: grid; grid-template-columns: 34px 1fr 10px 1fr 42px 14px; align-items: center; gap: 4px; }
+.ser-cab { padding: 10px 2px 2px 8px; font-size: 12px; font-weight: 700; color: var(--muted); }
 .ser-cab span { text-align: center; }
-.ser-cab span:first-child { text-align: left; }
+.ser-cab span:first-child { text-align: center; }
 .ser { position: relative; overflow: hidden; }
 .ser + .ser, .rir-sel + .ser { border-top: 1px solid var(--line); }
 .ser-front { position: relative; z-index: 1; background: var(--card); padding: 7px 2px 7px 8px; transition: transform .22s ease; touch-action: pan-y; }
@@ -441,7 +441,7 @@ body.descansando #app { padding-bottom: calc(230px + env(safe-area-inset-bottom)
 /* v13: separación, corona de récord y pista de deslizar */
 .anadir-serie { margin-top: 12px; }
 .ser .num { position: relative; align-items: center; }
-.ser .num small { font-size: 11px; }
+.ser .num small { font-size: 10px; letter-spacing: -.2px; }
 .ser .num .n { position: relative; }
 .corona { position: absolute; bottom: 100%; margin-bottom: -2px; left: 50%; transform: translateX(-50%); color: var(--gold, #e0a100); line-height: 0; filter: drop-shadow(0 1px 1px rgba(0,0,0,.35)); }
 .corona[hidden] { display: none; }

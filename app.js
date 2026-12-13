@@ -932,10 +932,10 @@ function editorSeries(el, est, alCambiar = () => {}) {
       ? `<p class="nota pc-info">${I.persona} Peso corporal: <b>${fmtKg(pc.kg)}</b> ${pc.fecha === (est.fecha?.() || hoyISO()) ? 'de ese día' : `(del ${fechaCorta(pc.fecha)}, el más cercano)`}. Los kg son extra (en negativo si es con ayuda).</p>`
       : `<p class="nota pc-info">${I.persona} No tienes ningún peso registrado: <a href="#/peso">apúntalo en «Peso»</a> para sumarlo. Los kg son extra.</p>`;
     const varias = est.series.length > 1;
-    el.innerHTML = `${infoPC}<div class="card series2"><div class="ser-cab"><span>#</span><span>Reps</span><span></span><span>${corp ? 'Kg extra' : 'Kg'}</span><span>Hecha</span></div>
+    el.innerHTML = `${infoPC}<div class="card series2"><div class="ser-cab"><span>#</span><span>Reps</span><span></span><span>${corp ? 'Kg extra' : 'Kg'}</span><span>Hecha</span><span></span></div>
       ${est.series.map((s, i) => {
         const p = pista(i), c = corp && conPC(s), rir = rirDe(s, i);
-        const marcas = [rir ? `+${rir}` : '', corp && !c ? 'sin PC' : ''].filter(Boolean);
+        const marcas = [rir ? `${rir} rec.` : '', corp && !c ? 'sin PC' : ''].filter(Boolean);
         return `<div class="ser ${s.hecha ? 'hecha' : ''} ${deslizada === i ? 'abierta' : ''}" data-fila="${i}">
           <div class="ser-acc">
             <button type="button" class="acc-rir ${rir ? '' : 'fallo'}" data-rir="${i}">${rir ? `<b>+${rir}</b>recámara` : '<b>Fallo</b>cambiar'}</button>
@@ -1276,7 +1276,7 @@ function vistaRegistrar(e) {
         </fieldset>
         <fieldset><legend>Series <span id="desc-info" style="font-weight:500;color:var(--muted)"></span></legend>
           <div id="editor"></div>
-          <p class="nota">Toca ✓ al acabar cada serie para empezar el descanso. Desliza una serie a la izquierda (o toca su número) para marcar fallo o recámara, o borrarla. El <b>+2</b> bajo el número = te guardaste 2 en la recámara (sin nada = al fallo). La corona avisa de que esa serie sería récord.</p>
+          <p class="nota">Toca ✓ al acabar cada serie para empezar el descanso. Desliza una serie a la izquierda (o toca su número) para marcar fallo o recámara, o borrarla. «<b>2 rec.</b>» bajo el número = paraste con 2 repeticiones en la recámara, es decir, podías haber hecho 2 más (sin nada = llegaste al fallo). La corona avisa de que esa serie sería récord.</p>
         </fieldset>
         <label class="campo"><span>Nota (opcional)</span><input name="nota" maxlength="200" value="${esc(e?.nota || borrador?.nota || '')}" placeholder="Sensaciones, técnica…"></label>
         <p class="err" id="err" hidden></p>
@@ -1415,7 +1415,7 @@ function vistaSesion(rut) {
     <main class="wrap">
       <form id="f" novalidate>
         <label class="campo"><span>Fecha</span><input type="date" name="fecha" value="${ses.fecha}"></label>
-        <p class="nota">Toca ✓ al terminar cada serie: si la dejas vacía se rellena con lo de la última vez y empieza el descanso. Desliza una serie a la izquierda para fallo/recámara o borrarla. <b>+2</b> bajo el número = 2 en la recámara; la corona, que sería récord.</p>
+        <p class="nota">Toca ✓ al terminar cada serie: si la dejas vacía se rellena con lo de la última vez y empieza el descanso. Desliza una serie a la izquierda para fallo/recámara o borrarla. «<b>2 rec.</b>» bajo el número = paraste pudiendo hacer 2 más (sin nada = al fallo); la corona, que sería récord.</p>
         ${ses.items.map((it, i) => {
           const prev = ultimoDe(it.ejercicioId);
           return `<section class="card pad ejer" style="--cat:${colorEj(it.ejercicioId)}">
