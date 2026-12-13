@@ -943,7 +943,7 @@ function editorSeries(el, est, alCambiar = () => {}) {
             <button type="button" class="acc-borrar" data-quitar="${i}" ${varias ? '' : 'disabled'}>${I.papelera}Borrar</button>
           </div>
           <div class="ser-front">
-            <button type="button" class="num" data-num="${i}" aria-label="Serie ${i + 1}: más opciones (fallo, borrar…)" aria-expanded="${deslizada === i}">${i + 1}<span class="corona" hidden title="¡Sería récord!">${I.corona}</span>${marcas.map(m => `<small>${m}</small>`).join('')}</button>
+            <button type="button" class="num" data-num="${i}" aria-label="Serie ${i + 1}: más opciones (fallo, borrar…)" aria-expanded="${deslizada === i}"><span class="n">${i + 1}<span class="corona" hidden title="¡Sería récord!">${I.corona}</span></span>${marcas.map(m => `<small>${m}</small>`).join('')}</button>
             ${stepper('r', i, valorInput(s.r), p ? valorInput(p.r) : '10', 'Reps')}
             <span class="x">×</span>
             ${stepper('kg', i, valorInput(s.kg), c ? (p && p.kg ? aInputNum(p.kg) : '+0') : p && p.kg ? aInputNum(p.kg) : '—', c ? 'Kg extra' : 'Kg')}
@@ -1260,8 +1260,9 @@ function vistaRegistrar(e) {
         ${rutinasHtml}
         <label class="campo"><span>Fecha</span>
           <input type="date" name="fecha" value="${e?.fecha || borrador?.fecha || registroFecha || hoyISO()}" required></label>
-        <fieldset><legend>Ejercicio</legend>
+        <fieldset><legend>Categoría</legend>
           <div class="chips desliza" id="cats"></div>
+          <span class="subtit" id="tit-ejs">Ejercicio</span>
           <div class="chips desliza" id="ejs"></div>
           <div class="fila-btns"><button class="btn peq" type="button" id="nuevo-ej">${I.mas} Nuevo</button>
             <button class="btn peq" type="button" id="editar-ej" hidden>${I.lapiz} Editar ejercicio</button></div>
@@ -1302,6 +1303,7 @@ function vistaRegistrar(e) {
         $('#ejs').innerHTML = lista.length ? lista.map(x => `<button type="button" class="chip ${ejSel === x.id ? 'on' : ''}" data-ej="${x.id}" style="--cat:${colorEj(x.id)}">${catFiltro ? '' : '<i class="punto"></i>'}${esc(x.nombre)}</button>`).join('')
           : '<p class="nota">No hay ejercicios en esta categoría todavía.</p>';
         if (catFiltro) $('#ne-cat').value = catFiltro;
+        $('#tit-ejs').textContent = catFiltro ? `Ejercicio · ${categoria(catFiltro).nombre}` : 'Ejercicio · todos';
         for (const fila of [$('#cats'), $('#ejs')]) {
           const on = $('.chip.on', fila);   // que el elegido quede a la vista sin mover la página
           if (on && (on.offsetLeft + on.offsetWidth > fila.scrollLeft + fila.clientWidth || on.offsetLeft < fila.scrollLeft)) fila.scrollLeft = on.offsetLeft - 16;

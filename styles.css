@@ -440,9 +440,10 @@ body.descansando #app { padding-bottom: calc(230px + env(safe-area-inset-bottom)
 
 /* v13: separación, corona de récord y pista de deslizar */
 .anadir-serie { margin-top: 12px; }
-.ser .num { position: relative; }
+.ser .num { position: relative; align-items: center; }
 .ser .num small { font-size: 11px; }
-.corona { position: absolute; top: -6px; left: 9px; color: var(--gold, #e0a100); line-height: 0; filter: drop-shadow(0 1px 1px rgba(0,0,0,.35)); }
+.ser .num .n { position: relative; }
+.corona { position: absolute; bottom: 100%; margin-bottom: -2px; left: 50%; transform: translateX(-50%); color: var(--gold, #e0a100); line-height: 0; filter: drop-shadow(0 1px 1px rgba(0,0,0,.35)); }
 .corona[hidden] { display: none; }
 .grip { padding: 0; border: 0; background: none; color: var(--muted); opacity: .9; height: 44px; display: grid; place-items: center; cursor: pointer; }
 .ser.record .stp { border-color: var(--gold, #e0a100); box-shadow: 0 0 0 1px var(--gold, #e0a100) inset; }
@@ -455,3 +456,6 @@ body.descansando #app { padding-bottom: calc(230px + env(safe-area-inset-bottom)
 .chips.desliza::-webkit-scrollbar { display: none; }
 .chips.desliza.al-final { -webkit-mask-image: none; mask-image: none; }
 .chips.desliza > * { flex: 0 0 auto; white-space: nowrap; }
+
+/* v14: subtitulo de la lista de ejercicios */
+.subtit { font-size: 13px; font-weight: 700; color: var(--text2); padding: 4px 4px 0; }
