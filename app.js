@@ -1493,82 +1493,151 @@ function limpiarSeries(series, soloUsadas, corporal, rirDe = s => s.rir ?? 0) {
 }
 const ultimoDe = (ejId, excluir) => entrenosDe(ejId).filter(x => x.id !== excluir).at(-1) || null;
 
-/* ---------- Sugerencia de progresión (doble progresión) ----------
- * Con un rango de reps en el ejercicio (p. ej. 8–12) y mirando el peso «de trabajo» de la última vez
- * (el que más series tuvo; si empatan, el mayor): mientras no llegues al máximo en todas esas series,
- * mantén el peso e intenta una rep más; cuando llegues (o te sobren 3+ en la recámara), sube.
- * Si con ese peso no llegaste al mínimo yendo al fallo, baja. La sugerencia es el mismo peso para todas las series. */
-function sugerencia(ejId, prev) {
+/* ---------- Sugerencias: qué toca hoy y qué mejorar ----------
+ * Doble progresión dentro de un rango de reps (el del ejercicio o uno automático):
+ *   · Peso «de trabajo» = el que más series tuvo la última vez (si empatan, el mayor). Las series con menos peso
+ *     son de calentamiento y se repiten igual.
+ *   · Llegaste al máximo en todas (o te sobraban 3+ en la recámara) → sube al siguiente peso y empieza por el mínimo.
+ *   · No llegaste al mínimo yendo al fallo → baja.
+ *   · 3 sesiones seguidas con el mismo peso sin sumar reps → estancado: descarga (un escalón menos) y vuelta a subir.
+ *   · Más de 3 semanas sin hacerlo → vuelve suave: lo de la última vez.
+ *   · Si no, mismo peso y más reps: +1 por serie, +2 si te sobraban 2 o más.
+ * Además, «mejoras» opcionales con su propio botón (añadir una serie, descansar más…). */
+const SUG_DIAS_PARON = 21;
+/** Rango de reps: el del ejercicio o uno automático según el tipo de ejercicio */
+function rangoDe(ejId, sinPeso) {
   const a = ajustesDe(ejId);
-  if (!prev?.series.length || !(a.min > 0) || !(a.max >= a.min)) return null;
-  const inc = a.inc > 0 ? a.inc : 2.5;
-  const ss = prev.series;
+  if (a.min > 0 && a.max >= a.min) return { min: a.min, max: a.max, auto: false };
+  const ej = ejercicio(ejId), cat = categoria(ej.categoriaId).nombre || '';
+  if (/gemel|abdom|crunch|plancha|core/i.test(ej.nombre + ' ' + cat)) return { min: 15, max: 25, auto: true };
+  if (sinPeso) return { min: 12, max: 20, auto: true };
+  return { min: 8, max: 12, auto: true };
+}
+/** Siguiente o anterior escalón de peso (tabla de la máquina, o el incremento del ejercicio) */
+function otroPeso(ejId, base, dir) {
+  const tabla = pesosDe(ejId), inc = ajustesDe(ejId).inc > 0 ? ajustesDe(ejId).inc : 2.5;
+  if (!tabla) return Math.max(0, Math.round((base + dir * inc) * 100) / 100);
+  // Si el peso guardado no está exacto en la tabla (60,6 frente a 60,63), cuenta como el más cercano
+  const cerca = tabla.reduce((m, w, i) => (Math.abs(w - base) < Math.abs(tabla[m] - base) ? i : m), 0);
+  if (Math.abs(tabla[cerca] - base) <= Math.max(0.3, base * 0.01)) return tabla[cerca + dir] ?? base;
+  return dir > 0 ? tabla.find(w => w > base) ?? base : [...tabla].reverse().find(w => w < base) ?? base;
+}
+/** Lo esencial de una sesión: peso de trabajo, sus series y las de calentamiento */
+function analizar(e) {
   const clave = x => `${x.c ? 1 : 0}:${x.kg || 0}`;
   const grupos = {};
-  for (const x of ss) (grupos[clave(x)] ||= []).push(x);
+  for (const x of e.series) (grupos[clave(x)] ||= []).push(x);
   const trabajo = Object.values(grupos).sort((g, h) => h.length - g.length || (h[0].kg || 0) - (g[0].kg || 0))[0];
   const base = trabajo[0].kg || 0, c = !!trabajo[0].c;
-  // Las series con menos peso que el de trabajo son de calentamiento: se repiten igual que la última vez
   const calent = x => !!x.c === c && (x.kg || 0) < base - 1e-9;
-  const efectivas = ss.filter(x => !calent(x));
-  const sobradas = trabajo.every(x => x.rir != null && x.rir >= 3);
-  const dentro = r => Math.min(a.max, Math.max(a.min, r));
+  return { base, c, clave: clave(trabajo[0]), trabajo: e.series.filter(x => !calent(x)), calent, reps: trabajo.reduce((s, x) => s + (x.r || 0), 0) };
+}
+
+function sugerencia(ejId, prev) {
+  if (!prev?.series.length) return null;
+  const A = analizar(prev), { base, c } = A;
+  const sinPeso = !c && base === 0;
+  const R = rangoDe(ejId, sinPeso);
+  const dentro = r => Math.min(R.max, Math.max(R.min, r));
   const kgTxt = k => `${textoKg({ kg: k, c })} kg`;
-  let tipo, kg = base, reps, motivo;
-  if (trabajo.every(x => x.r >= a.max)) {
-    tipo = 'subir'; kg = base + inc; reps = () => a.min;
-    motivo = `Hiciste ${a.max} reps o más en ${trabajo.length > 1 ? 'todas las series' : 'la serie'} con ${kgTxt(base)}, el tope de tu rango (${a.min}–${a.max}). Sube de peso y empieza de nuevo por ${a.min}.`;
-  } else if (sobradas && trabajo.every(x => x.r >= a.min)) {
-    tipo = 'subir'; kg = base + inc; reps = () => a.min;
-    motivo = `Con ${kgTxt(base)} te sobraban 3 reps o más: es poco peso. Sube y empieza por ${a.min} (tu rango: ${a.min}–${a.max}).`;
-  } else if (trabajo[0].r < a.min && (trabajo[0].rir ?? 0) === 0 && (c || base > 0)) {
-    tipo = 'bajar'; kg = c ? base - inc : Math.max(0, base - inc); reps = () => a.min;
-    motivo = `Con ${kgTxt(base)} no llegaste a ${a.min} reps yendo al fallo (tu rango: ${a.min}–${a.max}). Baja un poco.`;
+  const conPeso = sinPeso ? '' : ` con ${kgTxt(base)}`;
+  const trabajo = A.trabajo, n = trabajo.length;
+  const dias = diasEntre(prev.fecha, hoyISO());
+  // Las 3 últimas sesiones con el mismo peso de trabajo
+  const hist = entrenosDe(ejId).filter(e => e.fecha <= prev.fecha).slice(-3).map(analizar);
+  const estancado = hist.length === 3 && hist.every(h => h.clave === A.clave) && hist[2].reps <= hist[0].reps;
+  const todasMax = trabajo.every(x => x.r >= R.max);
+  const sobradas = trabajo.every(x => x.rir != null && x.rir >= 3) && trabajo.every(x => x.r >= R.min);
+  let tipo, kg = base, reps, motivo, extraSerie = 0;
+
+  if (dias > SUG_DIAS_PARON) {
+    tipo = 'mantener'; reps = x => dentro(x.r);
+    motivo = `Hace ${dias} días que no lo haces. Hoy repite lo de la última vez sin forzar; la próxima, vuelves a progresar.`;
+  } else if (todasMax || sobradas) {
+    const motivoBase = todasMax ? `Hiciste ${R.max} reps o más en ${n > 1 ? 'todas las series' : 'la serie'}${conPeso}, el tope de tu rango (${R.min}–${R.max}).`
+      : `Te sobraban 3 reps o más en la recámara${conPeso}: es poco.`;
+    if (sinPeso) {
+      if (n < 4) { tipo = 'subir'; reps = () => R.min + 2; extraSerie = 1; motivo = `${motivoBase} Añade una serie más y empieza por ${R.min + 2}.`; }
+      else { tipo = 'mantener'; reps = x => dentro(x.r); motivo = `${motivoBase} Ya haces ${n} series: hazlo más difícil con algo de peso (mancuerna, mochila) o una variante más dura.`; }
+    } else {
+      kg = otroPeso(ejId, base, 1);
+      if (kg === base) { tipo = 'mantener'; reps = x => dentro(x.r + 1); motivo = `${motivoBase} Ya estás en el peso más alto de la tabla: añade reps o una serie.`; if (n < 4) extraSerie = 1; }
+      else { tipo = 'subir'; reps = () => R.min; motivo = `${motivoBase} Sube de peso y empieza de nuevo por ${R.min}.`; }
+    }
+  } else if (trabajo[0].r < R.min && (trabajo[0].rir ?? 0) === 0 && !sinPeso) {
+    kg = otroPeso(ejId, base, -1); reps = () => R.min;
+    tipo = kg === base ? 'mantener' : 'bajar';
+    motivo = `Con ${kgTxt(base)} no llegaste a ${R.min} reps yendo al fallo (tu rango: ${R.min}–${R.max}). Baja un poco y haz las reps bien.`;
+  } else if (trabajo.every(x => x.r < R.min)) {
+    tipo = 'mantener'; reps = () => R.min;
+    motivo = `Hiciste ${trabajo.map(x => x.r).join(', ')} reps${conPeso}, por debajo de tu rango (${R.min}–${R.max}), pero sin llegar al fallo. Hoy apunta a ${R.min} en cada serie.`;
+  } else if (estancado && !sinPeso) {
+    kg = otroPeso(ejId, base, -1); reps = () => R.max;
+    tipo = kg === base ? 'mantener' : 'bajar';
+    motivo = `Llevas 3 sesiones${conPeso} sin sumar reps: estás estancado. Baja un escalón, haz ${R.max} reps limpias y vuelve a subir desde ahí; suele desbloquearlo.`;
   } else {
-    tipo = 'mantener'; reps = x => dentro(clave(x) === clave(trabajo[0]) ? x.r + 1 : x.r);
-    motivo = `Aún no llegas a ${a.max} reps con ${kgTxt(base)}. Mismo peso y una rep más por serie; cuando hagas ${a.max} en todas, toca subir.`;
+    tipo = 'mantener';
+    reps = x => dentro(x.r + ((x.rir ?? 0) >= 2 ? 2 : 1));
+    const masDos = trabajo.some(x => (x.rir ?? 0) >= 2);
+    motivo = `Aún no llegas a ${R.max} en todas${conPeso}. Mismo peso y ${masDos ? 'más reps: +2 en las series donde te sobraban 2 o más, +1 en el resto' : 'una rep más por serie'}. Cuando hagas ${R.max} en todas, toca subir.`;
+    if (estancado && sinPeso && n < 4) { extraSerie = 1; motivo = `Llevas 3 sesiones sin sumar reps. Prueba con una serie más: el volumen extra suele desbloquearlo.`; }
   }
-  // Con tabla de pesos: el peso siguiente o el anterior de la tabla. Si el de la última vez no está exacto
-  // en la tabla (60,6 frente a 60,63), cuenta como el más cercano, para no «subir» a casi el mismo peso.
-  const tabla = pesosDe(ejId);
-  if (tabla && tipo !== 'mantener') {
-    const cerca = tabla.reduce((m, w, i) => (Math.abs(w - base) < Math.abs(tabla[m] - base) ? i : m), 0);
-    const i = Math.abs(tabla[cerca] - base) <= Math.max(0.3, base * 0.01) ? cerca : null;
-    if (tipo === 'subir') kg = i != null ? tabla[i + 1] ?? base : tabla.find(w => w > base) ?? base;
-    else kg = i != null ? tabla[i - 1] ?? base : [...tabla].reverse().find(w => w < base) ?? base;
-  }
-  if (kg === base && tipo !== 'mantener') {
-    motivo += ` Pero ya estás en el ${tipo === 'bajar' ? 'peso más bajo' : 'peso más alto'} de la tabla: repite el peso con una rep más.`;
-    tipo = 'mantener'; reps = x => dentro(x.r + 1);
-  }
+
   kg = Math.round(kg * 100) / 100;
-  const series = ss.map(x => (calent(x) ? { r: x.r, kg: x.kg, c: x.c } : { r: reps(x), kg, c: trabajo[0].c }));
-  const rs = efectivas.map(reps);
-  const n = rs.length;
-  const repsTxt = rs.every(r => r === rs[0]) ? `${n} ${n > 1 ? 'series' : 'serie'} de ${fmtN(rs[0])}` : `series de ${rs.map(fmtN).join(', ')} reps`;
-  const titulo = { subir: 'Sube a', bajar: 'Baja a', mantener: 'Repite' }[tipo];
-  const nCal = ss.length - n;
-  return {
-    tipo, series, motivo,
-    texto: `${titulo} ${kgTxt(kg)}: ${repsTxt}`,
-    extra: nCal ? `Calentamiento (${nCal} ${nCal > 1 ? 'series' : 'serie'}): igual que la última vez.` : '',
-  };
+  const series = prev.series.map(x => (A.calent(x) ? { r: x.r, kg: x.kg, c: x.c } : { r: reps(x), kg, c }));
+  const ultima = series.at(-1);
+  for (let i = 0; i < extraSerie; i++) series.push({ r: ultima.r, kg, c });
+  const rs = [...trabajo.map(reps), ...Array(extraSerie).fill(ultima.r)];
+  const nT = rs.length;
+  const repsTxt = rs.every(r => r === rs[0]) ? `${nT} ${nT > 1 ? 'series' : 'serie'} de ${fmtN(rs[0])}` : `series de ${rs.map(fmtN).join(', ')}`;
+  const titulo = sinPeso ? `Hoy: ${repsTxt}` : `${{ subir: 'Sube a', bajar: 'Baja a', mantener: 'Hoy:' }[tipo]} ${kgTxt(kg)} · ${repsTxt}`;
+  const nCal = prev.series.length - n;
+  const notas = [];
+  if (nCal) notas.push(`Calentamiento (${nCal} ${nCal > 1 ? 'series' : 'serie'}): igual que la última vez.`);
+  if (R.auto) notas.push(`Rango automático ${R.min}–${R.max} reps; puedes cambiarlo con el lápiz.`);
+
+  // Mejoras opcionales, cada una con su botón
+  const mejoras = [];
+  if (tipo !== 'bajar' && !extraSerie && nT < 3 && dias <= SUG_DIAS_PARON)
+    mejoras.push({ id: 'serie', texto: `Solo haces ${nT} ${nT > 1 ? 'series' : 'serie'} de trabajo. Para ganar fuerza rinden más 3.`, boton: 'Añadir serie' });
+  const desc = descansoDe(ejId);
+  if (!sinPeso && !/gemel|abdom|core/i.test(ejercicio(ejId).nombre + ' ' + categoria(ejercicio(ejId).categoriaId).nombre) && desc < 120 && (tipo === 'subir' || estancado))
+    mejoras.push({ id: 'descanso', texto: `Descansas ${fmtSeg(desc)}. Con pesos altos, 2 minutos entre series te dejan sacar más reps.`, boton: 'Poner 2:00' });
+  return { tipo, series, motivo, texto: titulo, extra: notas.join(' '), mejoras, objetivo: { r: ultima.r, kg, c } };
 }
 const htmlSugerencia = (ejId, prev) => {
   const sug = sugerencia(ejId, prev);
-  if (!sug) return prev && !ajustesDe(ejId).min ? `<a class="sug-config" href="#/ejercicio/${ejId}">Pon un rango de reps al ejercicio y te sugeriré cuándo subir peso</a>` : '';
-  return `<div class="sugerencia ${sug.tipo}"><div><b>${I.progreso} ${esc(sug.texto)}</b><small>${esc(sug.motivo)}${sug.extra ? `<span class="sug-extra">${esc(sug.extra)}</span>` : ''}</small></div>
-    <button class="btn peq" type="button" data-aplicar-sug="${ejId}">Rellenar</button></div>`;
+  if (!sug) return prev ? '' : `<div class="sugerencia nueva"><div class="sug-txt"><b>${I.progreso} Primera vez</b><small>Haz 3 series de 10 con un peso que te deje 2 o 3 reps en la recámara. A partir de ahí te iré diciendo qué toca.</small></div></div>`;
+  return `<div class="sugerencia ${sug.tipo}">
+    <div class="sug-txt"><b>${I.progreso} ${esc(sug.texto)}</b><small>${esc(sug.motivo)}${sug.extra ? `<span class="sug-extra">${esc(sug.extra)}</span>` : ''}</small></div>
+    <button class="btn peq primario sug-btn" type="button" data-aplicar-sug="${ejId}">Rellenar</button>
+    ${sug.mejoras.map(m => `<div class="sug-mejora"><span>${I.mas} ${esc(m.texto)}</span><button class="btn peq" type="button" data-mejora="${m.id}" data-ej="${ejId}">${esc(m.boton)}</button></div>`).join('')}
+  </div>`;
 };
 /** Pone en las series sin hacer el peso y las reps sugeridos */
 function aplicarSugerencia(est, ejId, prev) {
   const sug = sugerencia(ejId, prev);
-  if (!sug) return;
+  if (!sug) return false;
   sug.series.forEach((x, i) => {
     const s = est.series[i] || (est.series[i] = { r: '', kg: '', hecha: false });
     if (s.hecha) return;
     s.r = x.r; s.kg = x.kg; s.editada = true; if (x.c !== undefined) s.c = x.c;
   });
+  return true;
+}
+/** Aplica una mejora. Devuelve el texto del aviso */
+function aplicarMejora(est, ejId, prev, id) {
+  const sug = sugerencia(ejId, prev);
+  if (id === 'serie') {
+    const o = sug?.objetivo || {};
+    est.series.push({ r: o.r ?? '', kg: o.kg ?? '', c: o.c, hecha: false, editada: true });
+    return 'Serie añadida';
+  }
+  if (id === 'descanso') {
+    marcar('ejercicios', { ...S.ejercicios[ejId], descanso: 120 });
+    return 'Descanso de este ejercicio: 2:00';
+  }
+  return '';
 }
 
 /* ---------- Registrar / editar entreno ---------- */
@@ -1677,6 +1746,8 @@ function vistaRegistrar(e) {
         if (!e) guardarLocal('borrador', { fecha: f.fecha.value, ejSel, catFiltro, series: est.series, nota: f.nota.value });
       };
       $('#sug').onclick = ev => {
+        const m = ev.target.closest('[data-mejora]');
+        if (m) { const t = aplicarMejora(est, ejSel, ultimoDe(ejSel), m.dataset.mejora); pintarUltima(); pintarEditor(); guardarBorrador(); toast(t); return; }
         if (!ev.target.closest('[data-aplicar-sug]')) return;
         aplicarSugerencia(est, ejSel, ultimoDe(ejSel));
         pintarEditor(); guardarBorrador(); toast('Sugerencia aplicada');
@@ -1757,6 +1828,7 @@ function vistaSesion(rut) {
     <main class="wrap">
       <form id="f" novalidate>
         <label class="campo"><span>Fecha</span><input type="date" name="fecha" value="${ses.fecha}"></label>
+        ${ses.items.some(it => sugerencia(it.ejercicioId, ultimoDe(it.ejercicioId))) ? `<button class="btn primario ancho" type="button" id="rellenar-todo">${I.progreso} Rellenar todo con lo que toca hoy</button>` : ''}
         <p class="nota">Cada ejercicio empieza con lo de la última vez. Toca ✓ al terminar cada serie (se guardan las marcadas o las que cambies) y empieza el descanso. Desliza una serie a la izquierda para fallo/recámara o borrarla. «<b>2 rec.</b>» bajo el número = paraste pudiendo hacer 2 más (sin nada = al fallo); la corona, que sería récord.</p>
         ${ses.items.map((it, i) => {
           const prev = ultimoDe(it.ejercicioId);
@@ -1786,7 +1858,18 @@ function vistaSesion(rut) {
         }), guardar);
         const btn = caja.parentElement.querySelector('[data-aplicar-sug]');
         if (btn) btn.onclick = () => { aplicarSugerencia(it, it.ejercicioId, prev); editorSeries(caja, it, guardar); guardar(); toast('Sugerencia aplicada'); };
+        caja.parentElement.querySelectorAll('[data-mejora]').forEach(m => m.onclick = () => {
+          const t = aplicarMejora(it, it.ejercicioId, prev, m.dataset.mejora);
+          guardar(); toast(t);
+          if (m.dataset.mejora === 'descanso') render(); else { editorSeries(caja, it, guardar); m.closest('.sug-mejora').remove(); }
+        });
       });
+      const todo = $('#rellenar-todo');
+      if (todo) todo.onclick = () => {
+        let n = 0;
+        ses.items.forEach((it, i) => { if (aplicarSugerencia(it, it.ejercicioId, ultimoDe(it.ejercicioId))) { n++; editorSeries($(`[data-editor="${i}"]`), it, guardar); } });
+        guardar(); toast(`Rellenados ${n} ejercicio${n === 1 ? '' : 's'}`);
+      };
       $$('[data-editar-ej]').forEach(b => { b.onclick = () => editarEjercicioEnHoja(b.dataset.editarEj, () => render()); });
       f.fecha.onchange = () => { ses.fecha = f.fecha.value; guardar(); render(); };
       $('#descartar').onclick = () => {
@@ -2815,7 +2898,7 @@ function camposEjercicio(x) {
         <div class="rango"><label>Reps de <input name="min" inputmode="numeric" value="${aj.min || ''}" placeholder="8"></label>
           <label>a <input name="max" inputmode="numeric" value="${aj.max || ''}" placeholder="12"></label>
           <label>subir de <input name="inc" inputmode="decimal" value="${aInputNum(aj.inc)}" placeholder="2,5"> kg</label></div>
-        <p class="nota">Cuando llegues al máximo de reps en todas las series (o te sobren 3 o más en la recámara), te sugerirá subir de peso. Déjalo vacío si no quieres sugerencias.</p></fieldset>
+        <p class="nota">Cuando llegues al máximo de reps en todas las series (o te sobren 3 o más en la recámara), te sugerirá subir de peso. Si lo dejas vacío, usa uno automático: 8–12 con peso, 12–20 sin peso, 15–25 en core y gemelos.</p></fieldset>
       <p class="err" data-err hidden></p>`;
 }
 /** Conecta los campos dentro del formulario f. Al guardar llama alGuardar(ejercicio guardado). */

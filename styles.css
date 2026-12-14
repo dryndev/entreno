@@ -587,3 +587,13 @@ button.cal-dia:active { background: var(--line); }
 @media (max-width: 350px) { .stp button { flex-basis: 20px; } .stp input, .stp select { font-size: 14px; } }
 .ser-cab span:nth-child(5) { font-size: 11px; letter-spacing: -.2px; white-space: nowrap; }
 .ser-acc { inset: 1px 1px 1px auto; }
+
+/* v31: sugerencias con mejoras */
+.sugerencia { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px 10px; }
+.sugerencia .sug-txt { min-width: 0; font-size: 14px; }
+.sugerencia.nueva { grid-template-columns: 1fr; }
+.sugerencia .sug-btn { align-self: center; }
+.sug-mejora { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 13px; color: var(--text2); }
+.sug-mejora > span { flex: 1; min-width: 0; }
+.sug-mejora .ico { width: 13px; height: 13px; vertical-align: -2px; color: var(--accent); }
+#rellenar-todo { margin: 4px 0 2px; }
