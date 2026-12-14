@@ -503,3 +503,8 @@ h3 small.como { font-size: 12px; font-weight: 600; color: var(--muted); }
 .gen-pesos { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; color: var(--text2); }
 .gen-pesos input { width: 46px; padding: 7px 6px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--bg); color: var(--text); font: inherit; text-align: center; min-height: 0; }
 .gen-pesos [data-g] { margin-left: auto; }
+
+/* v24: varias tablas por ejercicio */
+.fila-tablas { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.fila-tablas:first-child { border-top: 0; }
+.fila-tablas .chips { gap: 6px; }

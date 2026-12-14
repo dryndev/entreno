@@ -904,18 +904,23 @@ const Descanso = {
 };
 
 /* ---------- Selector de pesos (tablas con los pesos de una máquina o de las mancuernas) ---------- */
-/** Solo en este móvil: selectorPesos = { activo, tablas: [{ id, nombre, pesos: [3, 6, 8…] }] }; tablaEj = { ejercicioId: tablaId } */
+/** Solo en este móvil: selectorPesos = { activo, tablas: [{ id, nombre, pesos: [3, 6, 8…] }] }; tablaEj = { ejercicioId: [tablaId, …] } */
 const confPesos = () => { const c = leerLocal('selectorPesos', null) || {}; return { activo: !!c.activo, tablas: Array.isArray(c.tablas) ? c.tablas : [] }; };
 const guardarConfPesos = c => guardarLocal('selectorPesos', c);
 const tablaEjMap = () => leerLocal('tablaEj', {}) || {};
-function asignarTabla(ejId, tablaId) { const m = tablaEjMap(); if (tablaId) m[ejId] = tablaId; else delete m[ejId]; guardarLocal('tablaEj', m); }
-/** Pesos de la tabla del ejercicio si el modo está activado y tiene una asignada; si no, null */
+/** Tablas de un ejercicio (lista de ids; la v23 guardaba solo una) */
+const tablasDeEj = (ejId, m = tablaEjMap()) => { const v = m[ejId]; return !v ? [] : Array.isArray(v) ? v : [v]; };
+function asignarTablas(ejId, ids) { const m = tablaEjMap(); if (ids.length) m[ejId] = ids; else delete m[ejId]; guardarLocal('tablaEj', m); }
+/** Pesos de las tablas del ejercicio juntos (ordenados y sin repetir) si el modo está activado; si no tiene, null */
 function pesosDe(ejId) {
   const c = confPesos();
   if (!c.activo || !ejId) return null;
-  const t = c.tablas.find(t => t.id === tablaEjMap()[ejId]);
-  return t && t.pesos.length ? t.pesos : null;
+  const ids = tablasDeEj(ejId);
+  const ps = [...new Set(c.tablas.filter(t => ids.includes(t.id)).flatMap(t => t.pesos))].sort((a, b) => a - b);
+  return ps.length ? ps : null;
 }
+/** Botones para marcar una o varias tablas */
+const chipsTablas = (tablas, marcadas, attr) => `<div class="chips" ${attr}>${tablas.map(t => `<button type="button" class="chip ${marcadas.includes(t.id) ? 'on' : ''}" data-t="${t.id}" aria-pressed="${marcadas.includes(t.id)}">${esc(t.nombre)}</button>`).join('')}</div>`;
 /** "3, 6, 8, 16, 22,5" -> [3, 6, 8, 16, 22.5] (ordenados y sin repetir). null si algo no es un número */
 function leerPesos(txt) {
   const out = [];
@@ -934,7 +939,7 @@ const textoPesos = ps => ps.map(w => valorInput(w)).join(', ');
 
 function vistaSelectorPesos() {
   const c = confPesos(), m = tablaEjMap(), ejs = ejercicios();
-  const usadaEn = t => ejs.filter(e => m[e.id] === t.id).map(e => e.nombre);
+  const usadaEn = t => ejs.filter(e => tablasDeEj(e.id, m).includes(t.id)).map(e => e.nombre);
   const info = t => { const u = usadaEn(t); return `${t.pesos.length ? `${t.pesos.length} pesos` : 'Sin pesos todavía'}${u.length ? ` · en ${u.map(esc).join(', ')}` : ' · sin ejercicios'}`; };
   const html = `
     ${cabecera('Pesos', { atras: '#/ajustes' })}
@@ -953,12 +958,12 @@ function vistaSelectorPesos() {
         <button class="btn peq peligro" type="button" data-t-borrar style="justify-self:start">${I.papelera} Borrar tabla</button>
       </div>`).join('')}
       <button class="btn ancho" type="button" id="sp-nueva">${I.mas} Nueva tabla</button>
-      <h2 class="sec">Tabla de cada ejercicio</h2>
+      <h2 class="sec">Tablas de cada ejercicio</h2>
       ${!c.tablas.length ? '<p class="nota">Cuando tengas alguna tabla podrás ponérsela aquí a tus ejercicios.</p>'
         : !ejs.length ? '<p class="nota">Aún no tienes ejercicios.</p>'
-        : `<div class="card pad comparar-con">${ejs.map(e => `<label class="fila-comp"><span>${esc(e.nombre)}</span>
-          <select data-ej-tabla="${e.id}"><option value="">Sin tabla</option>${c.tablas.map(t => `<option value="${t.id}" ${m[e.id] === t.id ? 'selected' : ''}>${esc(t.nombre)}</option>`).join('')}</select></label>`).join('')}</div>`}
-      <p class="nota">También puedes elegirla al editar cada ejercicio. Las tablas se guardan solo en este móvil.</p>
+        : `<div class="card pad comparar-con">${ejs.map(e => `<div class="fila-tablas"><span>${esc(e.nombre)}</span>
+          ${chipsTablas(c.tablas, tablasDeEj(e.id, m), `data-ej-tablas="${e.id}"`)}</div>`).join('')}</div>`}
+      <p class="nota">Toca una o varias: si marcas dos, el ejercicio tendrá los pesos de las dos juntos, sin repetir. También puedes elegirlas al editar cada ejercicio. Las tablas se guardan solo en este móvil.</p>
     </main>`;
   return {
     html,
@@ -1005,13 +1010,16 @@ function vistaSelectorPesos() {
           c.tablas = c.tablas.filter(x => x.id !== id);
           guardarConfPesos(c);
           const m = tablaEjMap();
-          for (const k in m) if (m[k] === id) delete m[k];
+          for (const k in m) { const ids = tablasDeEj(k, m).filter(x => x !== id); if (ids.length) m[k] = ids; else delete m[k]; }
           guardarLocal('tablaEj', m);
           render();
         };
       });
-      $$('[data-ej-tabla]').forEach(sel => sel.onchange = () => {
-        asignarTabla(sel.dataset.ejTabla, sel.value);
+      $$('[data-ej-tablas]').forEach(g => g.onclick = ev => {
+        const b = ev.target.closest('[data-t]');
+        if (!b) return;
+        const ejId = g.dataset.ejTablas, ids = tablasDeEj(ejId);
+        asignarTablas(ejId, ids.includes(b.dataset.t) ? ids.filter(x => x !== b.dataset.t) : [...ids, b.dataset.t]);
         const y = scrollY; render(); scrollTo(0, y);
       });
     },
@@ -2597,8 +2605,9 @@ function camposEjercicio(x) {
       ${(() => {
         const cp = confPesos();
         if (!cp.tablas.length) return cp.activo ? '<p class="nota">Para elegir el peso de una lista, crea una tabla de pesos en Ajustes › Selector de pesos.</p>' : '';
-        const actual = x ? tablaEjMap()[x.id] : '';
-        return `<label class="campo"><span>Tabla de pesos</span><select name="tablaPesos"><option value="">Sin tabla (escribir el peso)</option>${cp.tablas.map(t => `<option value="${t.id}" ${actual === t.id ? 'selected' : ''}>${esc(t.nombre)}${t.pesos.length ? ` (${textoPesos(t.pesos.slice(0, 6))}${t.pesos.length > 6 ? '…' : ''})` : ''}</option>`).join('')}</select></label>
+        return `<fieldset><legend>Tablas de pesos</legend>
+          ${chipsTablas(cp.tablas, x ? tablasDeEj(x.id) : [], 'data-sel-tablas')}
+          <p class="nota">Marca una o varias (sus pesos se juntan, sin repetir). Sin ninguna, el peso se escribe a mano.</p></fieldset>
           ${cp.activo ? '' : '<p class="nota">El selector de pesos está desactivado: actívalo en Ajustes › Selector de pesos para que salga el desplegable.</p>'}`;
       })()}
       <fieldset><legend>Fallo o recámara, por defecto</legend>
@@ -2634,6 +2643,8 @@ function bindCamposEjercicio(f, x, alGuardar) {
     rir = b.dataset.v === 'u' ? 'u' : +b.dataset.v;
     $$('[data-sel-rir] .chip', f).forEach(c => c.classList.toggle('on', c === b));
   };
+  const selT = $('[data-sel-tablas]', f);
+  if (selT) selT.onclick = ev => { const b = ev.target.closest('[data-t]'); if (b) b.setAttribute('aria-pressed', b.classList.toggle('on')); };
   if (f.cat) { f.cat.onchange = explicar; explicar(); }
   f.onsubmit = ev => {
     ev.preventDefault();
@@ -2650,7 +2661,8 @@ function bindCamposEjercicio(f, x, alGuardar) {
     for (const k of Object.keys(ajustes)) if (ajustes[k] === undefined) delete ajustes[k];
     const obj = { ...(x || {}), id: x?.id || uid(), nombre, categoriaId: f.cat.value, descanso, corporal: f.corporal.checked ? 1 : 0, ajustes, creado: x?.creado || ahora(), borrado: false };
     marcar('ejercicios', obj);
-    if (f.tablaPesos) asignarTabla(obj.id, f.tablaPesos.value);
+    const selT = $('[data-sel-tablas]', f);
+    if (selT) asignarTablas(obj.id, $$('.chip.on', selT).map(c => c.dataset.t));
     alGuardar(obj);
   };
 }
