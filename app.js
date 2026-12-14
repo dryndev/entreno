@@ -885,11 +885,12 @@ function tarjetaHoyToca(h, dias) {
   const r = rutinaDelDia(h);
   if (!r) return plan().some(Boolean) ? '' : `<a class="card fila enlace-plan" href="#/plan">${I.lista}<div class="cuerpo"><div class="tit">Planifica tu semana</div><div class="sub">Elige qué rutina toca cada día</div></div></a>`;
   const ejs = r.ejercicios.filter(id => S.ejercicios[id] && !S.ejercicios[id].borrado);
+  const hechos = ejs.filter(id => entrenosDe(id).some(e => e.fecha === h)), todo = ejs.length && hechos.length === ejs.length;
   return `<section class="card pad hoy-toca">
-    <p class="sub">Hoy, ${DIAS_SEM[idxDia(h)].toLowerCase()}, toca${dias.has(h) ? ' · <b>ya has entrenado</b>' : ''}</p>
+    <p class="sub">Hoy, ${DIAS_SEM[idxDia(h)].toLowerCase()}, toca${todo ? ' · <b>✓ hecho</b>' : hechos.length ? ` · <b>${hechos.length} de ${ejs.length} hechos</b>` : dias.has(h) ? ' · <b>ya has entrenado</b>' : ''}</p>
     <h2>${esc(r.nombre)}</h2>
-    <ul>${ejs.map(id => `<li style="--cat:${colorEj(id)}"><i class="punto"></i>${esc(nomEj(ejercicio(id)))}</li>`).join('')}</ul>
-    <a class="btn primario grande ancho" href="#/rutina/${r.id}">Empezar «${esc(r.nombre)}»</a></section>`;
+    <ul>${ejs.map(id => `<li style="--cat:${colorEj(id)}" class="${hechos.includes(id) ? 'hecho' : ''}"><i class="punto"></i>${esc(nomEj(ejercicio(id)))}${hechos.includes(id) ? ' <span class="ok" aria-label="hecho">✓</span>' : ''}</li>`).join('')}</ul>
+    <a class="btn ${todo ? '' : 'primario'} grande ancho" href="#/rutina/${r.id}">${todo ? `Ver o editar «${esc(r.nombre)}»` : hechos.length ? `Seguir con «${esc(r.nombre)}»` : `Empezar «${esc(r.nombre)}»`}</a></section>`;
 }
 function bloquePlan(h, lunes, dias) {
   const pl = plan();
@@ -1914,11 +1915,19 @@ function vistaRegistrar(e) {
 
 /* ---------- Rutinas: sesión guiada ---------- */
 /** Una sesión cuenta como empezada (y sale «a medias» en Inicio) solo si ya marcaste alguna serie como hecha */
-const sesionEmpezada = ses => !!ses?.items?.some(it => it.series?.some(s => s.hecha));
+// (las que ya estaban guardadas de antes no cuentan: abrir una rutina ya hecha no la deja «a medias»)
+const sesionEmpezada = ses => !!ses?.items?.some(it => it.series?.some(s => s.hecha && !s.guardada));
+/** Lo que ya guardaste hoy de este ejercicio (el último registro del día), o null */
+const hechoHoy = id => entrenosDe(id).filter(e => e.fecha === hoyISO()).at(-1) || null;
+/** La «última vez» de un ejercicio de la sesión: si ya está guardado hoy, la de antes de ese registro */
+const previoDe = it => ultimoDe(it.ejercicioId, it.guardadoId);
 function nuevaSesion(rut) {
   return {
     rutinaId: rut.id, fecha: hoyISO(), inicio: ahora(),
     items: rut.ejercicios.filter(id => S.ejercicios[id] && !S.ejercicios[id].borrado).map(id => {
+      // Si hoy ya lo hiciste, sale tal cual lo guardaste, con las series marcadas como hechas
+      const ya = hechoHoy(id);
+      if (ya) return { ejercicioId: id, guardadoId: ya.id, series: ya.series.map(x => ({ r: x.r, kg: x.kg, c: x.c, rir: x.rir, hecha: true, guardada: true })) };
       const prev = ultimoDe(id);
       const n = prev ? prev.series.length : 3;
       return { ejercicioId: id, series: Array.from({ length: n }, (_, i) => { const x = prev?.series[i]; return x ? { r: x.r, kg: x.kg, c: x.c, hecha: false, pre: true } : { r: '', kg: '', hecha: false }; }) };
@@ -1936,15 +1945,15 @@ function vistaSesion(rut) {
     <main class="wrap">
       <form id="f" novalidate>
         <label class="campo"><span>Fecha</span><input type="date" name="fecha" value="${ses.fecha}"></label>
-        ${ses.items.some(it => sugerencia(it.ejercicioId, ultimoDe(it.ejercicioId))) ? `<button class="btn primario ancho" type="button" id="rellenar-todo">${I.progreso} Rellenar todo con lo que toca hoy</button>` : ''}
+        ${ses.items.some(it => !it.guardadoId && sugerencia(it.ejercicioId, previoDe(it))) ? `<button class="btn primario ancho" type="button" id="rellenar-todo">${I.progreso} Rellenar todo con lo que toca hoy</button>` : ''}
         <p class="nota">Cada ejercicio empieza con lo de la última vez. Toca ✓ al terminar cada serie (se guardan las marcadas o las que cambies) y empieza el descanso. Desliza una serie a la izquierda para fallo/recámara o borrarla. «<b>2 rec.</b>» bajo el número = paraste pudiendo hacer 2 más (sin nada = al fallo); la corona, que sería récord.</p>
         ${ses.items.map((it, i) => {
-          const prev = ultimoDe(it.ejercicioId);
-          return `<section class="card pad ejer" style="--cat:${colorEj(it.ejercicioId)}">
+          const prev = previoDe(it);
+          return `<section class="card pad ejer ${it.guardadoId ? 'ya-hecho' : ''}" style="--cat:${colorEj(it.ejercicioId)}">
             <h3><i class="punto"></i>${esc(nomEj(ejercicio(it.ejercicioId)))}<span style="margin-left:auto;font-size:13px;font-weight:500;color:var(--muted)">${I.reloj.replace('class="ico"', 'width="14" height="14" style="vertical-align:-2px"')} ${fmtSeg(descansoDe(it.ejercicioId))}</span>
               <button class="icon-btn editar-ej" type="button" data-editar-ej="${it.ejercicioId}" aria-label="Editar ${esc(nomEj(ejercicio(it.ejercicioId)))}">${I.lapiz}</button></h3>
             ${prev ? `<p class="nota" style="padding:0">Última vez (${haceDias(prev.fecha)}): <b>${esc(resumenSeries(prev))}</b></p>` : '<p class="nota" style="padding:0">Primera vez con este ejercicio</p>'}
-            ${htmlSugerencia(it.ejercicioId, prev)}
+            ${it.guardadoId ? `<p class="hecho-hoy">${I.check} Hecho hoy y guardado. Si cambias algo, se actualiza al guardar.</p>` : htmlSugerencia(it.ejercicioId, prev)}
             <div data-editor="${i}"></div></section>`;
         }).join('') || '<div class="vacio">Esta rutina no tiene ejercicios. Edítala desde «Ejercicios».</div>'}
         <p class="err" id="err" hidden></p>
@@ -1958,7 +1967,7 @@ function vistaSesion(rut) {
     bind() {
       const f = $('#f');
       ses.items.forEach((it, i) => {
-        const prev = ultimoDe(it.ejercicioId);
+        const prev = previoDe(it);
         const caja = $(`[data-editor="${i}"]`);
         editorSeries(caja, Object.assign(it, {
           previas: prev ? prev.series : null, descanso: () => descansoDe(it.ejercicioId),
@@ -1975,7 +1984,7 @@ function vistaSesion(rut) {
       const todo = $('#rellenar-todo');
       if (todo) todo.onclick = () => {
         let n = 0;
-        ses.items.forEach((it, i) => { if (aplicarSugerencia(it, it.ejercicioId, ultimoDe(it.ejercicioId))) { n++; editorSeries($(`[data-editor="${i}"]`), it, guardar); } });
+        ses.items.forEach((it, i) => { if (!it.guardadoId && aplicarSugerencia(it, it.ejercicioId, previoDe(it))) { n++; editorSeries($(`[data-editor="${i}"]`), it, guardar); } });
         guardar(); toast(`Rellenados ${n} ejercicio${n === 1 ? '' : 's'}`);
       };
       $$('[data-editar-ej]').forEach(b => { b.onclick = () => editarEjercicioEnHoja(b.dataset.editarEj, () => render()); });
@@ -1993,19 +2002,30 @@ function vistaSesion(rut) {
         for (const it of ses.items) {
           const res = limpiarSeries(it.series, true, !!ejercicio(it.ejercicioId).corporal, (s, i) => s.rir ?? rirInicial(it.ejercicioId, it.previas, i));
           if (res.error) return fallo(`${nomEj(ejercicio(it.ejercicioId))}: ${res.error}`);
-          if (res.series.length) regs.push({ ejercicioId: it.ejercicioId, series: res.series });
+          const viejo = it.guardadoId && S.entrenos[it.guardadoId] && !S.entrenos[it.guardadoId].borrado ? S.entrenos[it.guardadoId] : null;
+          if (res.series.length || viejo) regs.push({ ejercicioId: it.ejercicioId, series: res.series, viejo });
         }
-        if (!regs.length) return fallo('Marca con ✓ al menos una serie.');
+        if (!regs.some(r => r.series.length)) return fallo('Marca con ✓ al menos una serie.');
         const base = Date.now();
-        const ids = regs.map((r, k) => {
+        let nuevos = 0, cambiados = 0, quitados = 0;
+        const ids = [];
+        regs.forEach((r, k) => {
+          if (r.viejo) {
+            // Ya estaba guardado: se actualiza solo si cambió (sin series = lo quitaste)
+            if (!r.series.length) { marcar('entrenos', { ...r.viejo, borrado: true }); quitados++; return; }
+            if (JSON.stringify(r.series) !== JSON.stringify(r.viejo.series) || r.viejo.fecha !== ses.fecha) { marcar('entrenos', { ...r.viejo, series: r.series, fecha: ses.fecha }); cambiados++; }
+            ids.push(S.entrenos[r.viejo.id]);
+            return;
+          }
           const reg = { id: uid(), ejercicioId: r.ejercicioId, fecha: ses.fecha, series: r.series, nota: '', creado: new Date(base + k).toISOString(), borrado: false };
           marcar('entrenos', reg);
-          return reg;
+          ids.push(reg); nuevos++;
         });
         guardarLocal('sesion', null);
         Descanso.parar();
-        toast(`Entreno guardado: ${regs.length} ejercicio${regs.length > 1 ? 's' : ''}`);
         location.replace('#/');
+        if (!nuevos && !cambiados && !quitados) { toast('Sin cambios: ya estaba guardado'); return; }
+        toast(nuevos && !cambiados && !quitados ? `Entreno guardado: ${nuevos} ejercicio${nuevos > 1 ? 's' : ''}` : 'Entreno actualizado');
         mostrarResumen({ titulo: 'Entreno terminado', sub: `${rut.nombre} · ${etiquetaDia(ses.fecha)}`, regs: ids, inicio: ses.inicio });
       };
     },

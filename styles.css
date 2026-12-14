@@ -609,3 +609,8 @@ button.cal-dia:active { background: var(--line); }
 .variantes .chips { margin: 8px 0; }
 .nueva-var { display: flex; gap: 8px; margin-top: 8px; }
 .nueva-var input { flex: 1; min-width: 0; }
+
+/* v35: lo ya hecho hoy */
+.hecho-hoy { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; font-size: 13px; font-weight: 600; color: var(--ok, #3fb950); }
+.hecho-hoy .ico { width: 16px; height: 16px; }
+.hoy-toca li .ok { color: var(--ok, #3fb950); font-weight: 800; margin-left: 4px; }
