@@ -742,30 +742,54 @@ function mostrarResumen({ titulo, sub, regs, inicio }) {
 /* ---------- Calendario con puntos de colores ----------
  * Cada día: un punto por grupo muscular. Opaco = entrenado; translúcido = lo que toca según el plan
  * (solo hoy y días futuros, y solo lo que aún no se ha hecho). */
+let cacheCatsDia = { v: -1 };
+/** fecha → Set de categorías entrenadas ese día (en caché hasta que cambien los datos) */
+function catsPorDia() {
+  if (cacheCatsDia.v === VERSION_DATOS) return cacheCatsDia.m;
+  const m = {};
+  for (const e of entrenos()) (m[e.fecha] ||= new Set()).add(ejercicio(e.ejercicioId).categoriaId);
+  cacheCatsDia = { v: VERSION_DATOS, m };
+  return m;
+}
 function puntosDia(f, hoy, cat = '') {
-  const hechas = new Set(entrenos().filter(e => e.fecha === f).map(e => ejercicio(e.ejercicioId).categoriaId));
+  const hechas = catsPorDia()[f] || new Set();
   const r = f >= hoy ? rutinaDelDia(f) : null;
   const tocan = new Set(r ? r.ejercicios.filter(id => S.ejercicios[id] && !S.ejercicios[id].borrado).map(id => ejercicio(id).categoriaId) : []);
   return categorias().filter(c => !cat || c.id === cat).flatMap(c => hechas.has(c.id) ? [{ c, hecho: true }] : tocan.has(c.id) ? [{ c, hecho: false }] : []);
 }
-function calendario(desde, hasta, { cat = '', mes = false, pulsable = false } = {}) {
-  const hoy = hoyISO(), ini = lunesDe(desde);
-  const celdas = [];
-  for (let f = ini; f <= hasta || idxDia(f) !== 0; f = masDias(f, 1)) {
+const CAB_CAL = ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map(d => `<div class="cal-cab">${d}</div>`).join('');
+/** Las casillas de los días entre desde y hasta (rellena hasta lunes y domingo). usadas: Set de categorías que salen */
+function celdasCal(desde, hasta, { cat = '', pulsable = false, mini = false }, usadas) {
+  const hoy = hoyISO(), celdas = [];
+  for (let f = lunesDe(desde); f <= hasta || idxDia(f) !== 0; f = masDias(f, 1)) {
     if (f < desde || f > hasta) { celdas.push('<div class="cal-dia fuera"></div>'); continue; }
     const ps = puntosDia(f, hoy, cat), hecho = ps.some(x => x.hecho);
+    ps.forEach(x => usadas.add(x.c));
+    const pts = `<span class="pts">${ps.map(x => `<i class="${x.hecho ? '' : 'toca'}" style="--cat:${colorCat(x.c)}"></i>`).join('')}</span>`;
+    if (mini) { celdas.push(`<div class="cal-dia ${f === hoy ? 'hoy' : ''} ${hecho ? 'si' : ''}"><span class="n">${deISO(f).getDate()}</span>${pts}</div>`); continue; }
     const titulo = `${mayus(DIAS[deISO(f).getDay()])} ${deISO(f).getDate()}: ${ps.length ? ps.map(x => x.c.nombre + (x.hecho ? '' : ' (toca)')).join(', ') : 'nada'}`;
     const tag = pulsable ? `button type="button" data-dia="${f}"` : 'div';
     celdas.push(`<${tag} class="cal-dia ${f === hoy ? 'hoy' : ''} ${hecho ? 'si' : ''}" title="${esc(titulo)}" aria-label="${esc(titulo)}">
-      <span class="n">${deISO(f).getDate()}</span>
-      <span class="pts">${ps.map(x => `<i class="${x.hecho ? '' : 'toca'}" style="--cat:${colorCat(x.c)}"></i>`).join('')}</span></${pulsable ? 'button' : 'div'}>`);
+      <span class="n">${deISO(f).getDate()}</span>${pts}</${pulsable ? 'button' : 'div'}>`);
   }
-  const usadas = categorias().filter(c => (!cat || c.id === cat) && celdas.some(h => h.includes(`--cat:${colorCat(c)}`)));
-  return `<div class="card cal ${mes ? 'mes' : ''}">
-    <div class="cal-grid">${['L', 'M', 'X', 'J', 'V', 'S', 'D'].map(d => `<div class="cal-cab">${d}</div>`).join('')}${celdas.join('')}</div>
-    ${usadas.length ? `<div class="leyenda cal-ley">${usadas.map(c => `<span><i class="punto" style="--cat:${colorCat(c)}"></i>${esc(c.nombre)}</span>`).join('')}
-      <span class="cal-nota"><i class="punto"></i>hecho <i class="punto toca"></i>toca</span></div>` : ''}
-  </div>`;
+  return celdas.join('');
+}
+const leyendaCal = usadas => (usadas.size ? `<div class="leyenda cal-ley">${categorias().filter(c => usadas.has(c)).map(c => `<span><i class="punto" style="--cat:${colorCat(c)}"></i>${esc(c.nombre)}</span>`).join('')}
+  <span class="cal-nota"><i class="punto"></i>hecho <i class="punto toca"></i>toca</span></div>` : '');
+function calendario(desde, hasta, { cat = '', mes = false, pulsable = false } = {}) {
+  const usadas = new Set();
+  const celdas = celdasCal(desde, hasta, { cat, pulsable }, usadas);
+  return `<div class="card cal ${mes ? 'mes' : ''}"><div class="cal-grid">${CAB_CAL}${celdas}</div>${leyendaCal(usadas)}</div>`;
+}
+/** Año: los 12 meses en filas de 3. Tocar un mes lo abre. */
+function calendarioAnual(y, cat = '') {
+  const usadas = new Set();
+  const meses = MES_C.map((m, i) => {
+    const desde = `${y}-${pad(i + 1)}-01`, hasta = aISO(new Date(y, i + 1, 0, 12));
+    return `<button type="button" class="cal-mini ${hoyISO().slice(0, 7) === desde.slice(0, 7) ? 'actual' : ''}" data-mes="${desde}" aria-label="${mayus(MESES[i])} ${y}">
+      <b>${mayus(m)}</b><div class="cal-grid">${celdasCal(desde, hasta, { cat, mini: true }, usadas)}</div></button>`;
+  }).join('');
+  return `<div class="card cal anio"><div class="cal-meses">${meses}</div>${leyendaCal(usadas)}</div>`;
 }
 
 /* ---------- Inicio ---------- */
@@ -1920,7 +1944,8 @@ function vistaHistorial() {
       </div>
       <div class="chips" style="margin-bottom:12px">${[`<button type="button" class="chip ${!H.cat ? 'on' : ''}" data-cat="">Todo</button>`,
         ...categorias().map(c => `<button type="button" class="chip ${H.cat === c.id ? 'on' : ''}" data-cat="${c.id}" style="--cat:${colorCat(c)}"><i class="punto"></i>${esc(c.nombre)}</button>`)].join('')}</div>
-      ${H.tipo === 'semana' || H.tipo === 'mes' ? calendario(p.desde, p.hasta, { cat: H.cat, mes: H.tipo === 'mes', pulsable: true }) : ''}
+      ${H.tipo === 'semana' || H.tipo === 'mes' ? calendario(p.desde, p.hasta, { cat: H.cat, mes: H.tipo === 'mes', pulsable: true })
+        : H.tipo === 'anio' ? calendarioAnual(+p.desde.slice(0, 4), H.cat) : ''}
       <div class="tiles">
         ${tile('Días', new Set(lista.map(e => e.fecha)).size)}
         ${tile('Series', totalSeries)}
@@ -1940,6 +1965,7 @@ function vistaHistorial() {
       $$('[data-tipo]').forEach(b => b.onclick = () => { H.tipo = b.dataset.tipo; H.ref = hoyISO(); render(); });
       $$('[data-mover]').forEach(b => b.onclick = () => { H.ref = p.mover(+b.dataset.mover); render(); });
       $$('[data-cat]').forEach(b => b.onclick = () => { H.cat = b.dataset.cat; render(); });
+      $$('[data-mes]').forEach(b => b.onclick = () => { H.tipo = 'mes'; H.ref = b.dataset.mes; render(); });
       // En el mes, tocar un día abre su semana; en la semana, lleva a lo que hiciste ese día
       $$('[data-dia]').forEach(b => b.onclick = () => {
         const f = b.dataset.dia;

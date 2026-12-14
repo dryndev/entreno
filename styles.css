@@ -545,3 +545,19 @@ button.cal-dia:active { background: var(--line); }
 .cal-nota { margin-left: auto; color: var(--muted); gap: 4px !important; }
 .cal-nota .punto { --cat: var(--text2); width: 8px; height: 8px; }
 .cal-nota .punto.toca { margin-left: 6px; }
+
+/* Calendario anual: 12 meses en filas de 3 */
+.cal.anio { padding: 10px 8px; }
+.cal-meses { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; align-items: start; }
+.cal-mini { display: block; width: 100%; }
+.cal-mini { background: none; border: 0; color: inherit; font: inherit; padding: 6px 2px; border-radius: 10px; cursor: pointer; min-width: 0; }
+.cal-mini:active { background: var(--line); }
+.cal-mini > b { display: block; font-size: 13px; margin-bottom: 4px; text-align: left; padding-left: 3px; }
+.cal-mini.actual > b { color: var(--accent); }
+.cal-mini .cal-grid { gap: 1px; }
+.cal-mini .cal-dia { min-height: 0; padding: 1px 0 2px; gap: 1px; border-radius: 3px; }
+.cal-mini .cal-dia .n { width: auto; height: auto; border: 0; font-size: 8px; line-height: 10px; font-weight: 500; color: var(--muted); }
+.cal-mini .cal-dia.si .n { color: var(--text); font-weight: 700; }
+.cal-mini .cal-dia.hoy .n { color: var(--accent); font-weight: 800; }
+.cal-mini .cal-dia .pts { gap: 1px; max-width: 13px; min-height: 3px; }
+.cal-mini .cal-dia .pts i { width: 3px; height: 3px; }
