@@ -568,3 +568,22 @@ button.cal-dia:active { background: var(--line); }
 .stp select { font-size: 15px; letter-spacing: -.2px; padding-right: 9px; background-position: right 0 center; background-size: 8px 8px; }
 @media (max-width: 350px) { .stp button { flex-basis: 22px; } .stp select, .stp input { font-size: 14px; } }
 .sugerencia small .sug-extra { display: block; margin-top: 3px; font-size: inherit; }
+
+/* v30: filas de series más compactas. Sin «×» ni «≪» (la serie sigue abriéndose tocando su número o
+   deslizándola) y menos margen a los lados, para que los números quepan aunque el móvil tenga la letra grande. */
+.ser-cab, .ser-front { grid-template-columns: 32px minmax(0, 1fr) minmax(0, 1.3fr) 40px; gap: 4px; }
+.ser-cab span:nth-child(3), .ser-cab span:nth-child(6), .ser-front > .x, .ser-front > .grip { display: none; }
+.ser-front { padding: 7px 4px 7px 4px; }
+.ser-cab { padding: 10px 4px 2px 4px; }
+.ser .check { width: 40px; }
+.stp button { flex-basis: 24px; }
+.stp input, .stp select { font-size: 16px; }
+.stp select { padding-right: 0; background-image: none; }
+.ser .num small { letter-spacing: -.3px; }
+@media (max-width: 480px) {
+  .wrap { padding-left: 10px; padding-right: 10px; }
+  .ejer.pad { padding: 14px 10px; }
+}
+@media (max-width: 350px) { .stp button { flex-basis: 20px; } .stp input, .stp select { font-size: 14px; } }
+.ser-cab span:nth-child(5) { font-size: 11px; letter-spacing: -.2px; white-space: nowrap; }
+.ser-acc { inset: 1px 1px 1px auto; }
