@@ -106,7 +106,7 @@ const I = {
   peso: svg('<path d="M5 7h14l2 13H3z"/><circle cx="12" cy="4" r="2"/><path d="M12 11v4"/>'),
   ejercicios: svg('<path d="M6 7v10M18 7v10M3 9v6M21 9v6M6 12h12"/>'),
 };
-const prBadge = txt => `<span class="pr">${I.copa}${esc(txt)}</span>`;
+const prBadge = (txt, medalla = 'oro') => `<span class="pr ${medalla}"><span aria-label="${{ oro: 'Oro', plata: 'Plata', bronce: 'Bronce' }[medalla]}">${{ oro: '🥇', plata: '🥈', bronce: '🥉' }[medalla]}</span>${esc(txt)}</span>`;
 
 function toast(msg) {
   const t = $('#toast');
@@ -182,10 +182,18 @@ const vivos = tabla => Object.values(S[tabla]).filter(x => !x.borrado);
 const categorias = () => vivos('categorias').sort((a, b) => a.creado.localeCompare(b.creado));
 const categoria = id => (S.categorias[id] && !S.categorias[id].borrado ? S.categorias[id] : { id: '', nombre: 'Sin categoría', color: 0 });
 const ejercicios = catId => vivos('ejercicios').filter(e => catId === undefined || e.categoriaId === catId)
-  .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  .sort((a, b) => nomCorto(a).localeCompare(nomCorto(b), 'es'));
 const ejercicio = id => S.ejercicios[id] || { id, nombre: '(ejercicio borrado)', categoriaId: '' };
 /** Para mostrar: el grupo muscular delante («Hombros - Mancuernas»). El ejercicio se sigue llamando solo «Mancuernas». */
-const nomEj = x => (x.categoriaId && S.categorias[x.categoriaId] && !S.categorias[x.categoriaId].borrado ? `${S.categorias[x.categoriaId].nombre} - ${x.nombre}` : x.nombre);
+const nomEj = x => (x.categoriaId && S.categorias[x.categoriaId] && !S.categorias[x.categoriaId].borrado ? `${S.categorias[x.categoriaId].nombre} - ${nomCorto(x)}` : nomCorto(x));
+/* Variantes (agarre alto, agarre bajo…): cada una es un ejercicio aparte (sus récords, sugerencias y tablas),
+ * con ajustes.base = id del ejercicio principal y ajustes.variante = su nombre. Todas comparten nombre y grupo. */
+const varianteDe = x => (x.ajustes && typeof x.ajustes === 'object' && !Array.isArray(x.ajustes) && x.ajustes.variante) || '';
+/** Nombre sin el grupo: «Press de pecho · Agarre bajo» */
+const nomCorto = x => x.nombre + (varianteDe(x) ? ` · ${varianteDe(x)}` : '');
+const raizDe = x => { const b = x.ajustes?.base; return b && S.ejercicios[b] && !S.ejercicios[b].borrado ? S.ejercicios[b] : x; };
+/** El ejercicio principal y todas sus variantes */
+const familiaDe = x => { const r = raizDe(x); return vivos('ejercicios').filter(e => e.id === r.id || e.ajustes?.base === r.id); };
 const colorCat = c => (c && c.color ? `var(--c${c.color})` : 'var(--muted)');
 const colorEj = id => colorCat(categoria(ejercicio(id).categoriaId));
 /** Segundos de descanso de un ejercicio: el suyo, si no el de su categoría, si no el general */
@@ -292,12 +300,34 @@ function sembrarPlan() {
 const pendiente = (tabla, id) => !!S.pendientes[`${tabla}:${id}`];
 
 /* ---------- Métricas y récords ---------- */
-const NOMBRE_METRICA = { pesoMax: 'Peso máximo', rm: '1RM estimado', vol: 'Volumen', repsMax: 'Repeticiones' };
+const NOMBRE_METRICA = { pesoMax: 'Peso máximo', rm: '1RM estimado', vol: 'Volumen', serieVol: 'Mejor serie', repsMax: 'Repeticiones', volDia: 'Volumen del día', volSemana: 'Volumen de la semana' };
+/* Medallas: oro = mejor marca de siempre; plata = la mejor del último año; bronce = la mejor de los últimos 3 meses */
+const MEDALLAS = { oro: { e: '🥇', t: 'Oro', d: 'récord histórico' }, plata: { e: '🥈', t: 'Plata', d: 'mejor del último año' }, bronce: { e: '🥉', t: 'Bronce', d: 'mejor de los últimos 3 meses' } };
+const RANGO_MEDALLA = { oro: 3, plata: 2, bronce: 1 };
+/** Nombre de un récord: «Peso máximo», «Volumen de pecho en el día»… */
+const nombrePR = p => (p.k === 'volDia' ? `Volumen de ${p.cat.toLowerCase()} en el día` : p.k === 'volSemana' ? `Volumen de ${p.cat.toLowerCase()} en la semana` : p.k === 'vol' ? 'Volumen del ejercicio' : NOMBRE_METRICA[p.k]);
+/** La mejor medalla de una lista de récords */
+const mejorMedalla = prs => (prs || []).reduce((m, p) => (!m || RANGO_MEDALLA[p.medalla] > RANGO_MEDALLA[m] ? p.medalla : m), null);
+/** ¿Qué medalla gana «valor» frente a las marcas anteriores [{ f, v }]? { medalla, antes } o null */
+function medallaDe(valor, previas, fecha) {
+  if (!(valor > 0) || !previas.length) return null;
+  const fAnio = masDias(fecha, -365), fTri = masDias(fecha, -91);
+  let todo = 0, anio = 0, tri = 0, hayAnio = false, hayTri = false;
+  for (const p of previas) {
+    if (p.v > todo) todo = p.v;
+    if (p.f >= fAnio) { hayAnio = true; if (p.v > anio) anio = p.v; }
+    if (p.f >= fTri) { hayTri = true; if (p.v > tri) tri = p.v; }
+  }
+  if (todo > 0 && valor > todo + 1e-9) return { medalla: 'oro', antes: todo };
+  if (hayAnio && anio > 0 && valor > anio + 1e-9) return { medalla: 'plata', antes: anio };
+  if (hayTri && tri > 0 && valor > tri + 1e-9) return { medalla: 'bronce', antes: tri };
+  return null;
+}
 /** Fuerza relativa: kilos ÷ peso corporal, p. ej. "1,25×" (levantas 1,25 veces lo que pesas) */
 const fmtRel = n => `${NF.format(Math.round(n * 100) / 100)}×`;
 /** 1RM (u otra marca) dividida entre el peso corporal de ese día o el más cercano: { v, pc } o null */
 const relativa = (kg, fecha) => { const pc = pesoCorporalEn(fecha); return pc && kg > 0 ? { v: kg / pc.kg, pc } : null; };
-const FMT_METRICA = { pesoMax: fmtKg, rm: fmtKg, vol: fmtVol, repsMax: n => `${fmtN(n)} reps` };
+const FMT_METRICA = { pesoMax: fmtKg, rm: fmtKg, vol: fmtVol, serieVol: fmtVol, repsMax: n => `${fmtN(n)} reps`, volDia: fmtVol, volSemana: fmtVol };
 
 /** Peso corporal registrado más cerca de una fecha (el mismo día si lo hay): { kg, fecha } o null */
 let cachePC = { v: -1 };
@@ -330,43 +360,69 @@ const OPCIONES_RIR = [0, 1, 2, 3, 4, 5];
 const textoRir = n => (n == null ? '' : n === 0 ? 'fallo' : `R${n}`);   // R2 = 2 en la recámara
 
 function metricas(e) {
-  let reps = 0, vol = 0, pesoMax = 0, rm = 0, repsMax = 0;
+  let reps = 0, vol = 0, pesoMax = 0, rm = 0, repsMax = 0, serieVol = 0;
   for (const s of e.series) {
     const r = s.r || 0, kg = Math.max(0, cargaDe(s, e.fecha));
     reps += r; vol += r * kg;
+    if (r * kg > serieVol) serieVol = r * kg;
     if (kg > pesoMax) pesoMax = kg;
     if (r > repsMax) repsMax = r;
     if (kg > 0 && r > 0) rm = Math.max(rm, r === 1 ? kg : kg * (1 + r / 30));   // fórmula de Epley
   }
-  return { series: e.series.length, reps, vol, pesoMax, rm: Math.round(rm * 10) / 10, repsMax };
+  return { series: e.series.length, reps, vol, pesoMax, rm: Math.round(rm * 10) / 10, repsMax, serieVol };
 }
 
-/** Recorre los entrenos de cada ejercicio en orden y marca los que batieron un récord. */
+/** Métricas de récord de un ejercicio (con peso o sin peso) */
+const METRICAS_PR = sinPeso => (sinPeso ? ['repsMax'] : ['pesoMax', 'serieVol', 'vol', 'rm']);
+/** Recorre los entrenos en orden y marca los que batieron un récord, con su medalla.
+ *  Por ejercicio: peso máximo, mejor serie (reps × kg), volumen del ejercicio y 1RM (o reps, sin peso).
+ *  Por grupo muscular: volumen del día y de la semana (lunes a domingo); cuenta en el entreno que lo supera. */
 let cacheRec = { v: -1 };
 function records() {
   if (cacheRec.v === VERSION_DATOS) return cacheRec;
-  const porEj = {}, prs = {};
+  const porEj = {}, prs = {}, hist = {}, diaCat = {}, semCat = {};
   const lista = entrenos().sort(ordenCron);
+  const anotar = (e, pr) => (prs[e.id] ||= []).push(pr);
+  // Para el grupo: el total de antes y de después de este entreno; solo cuenta si sube de medalla
+  const grupo = (e, k, tabla, clave, cat, vol) => {
+    const t = tabla[cat] ||= {};
+    const previas = Object.entries(t).filter(([f]) => f < clave).map(([f, v]) => ({ f, v }));
+    const antes = t[clave] || 0, despues = antes + vol;
+    t[clave] = despues;
+    const mA = medallaDe(antes, previas, e.fecha), mD = medallaDe(despues, previas, e.fecha);
+    if (mD && (!mA || RANGO_MEDALLA[mD.medalla] > RANGO_MEDALLA[mA.medalla])) anotar(e, { k, valor: despues, antes: mD.antes, medalla: mD.medalla, cat: categoria(cat).nombre });
+  };
   for (const e of lista) {
-    const est = porEj[e.ejercicioId] ||= { mejor: { pesoMax: 0, rm: 0, vol: 0, repsMax: 0 }, fechas: {}, n: 0 };
+    const est = porEj[e.ejercicioId] ||= { mejor: { pesoMax: 0, rm: 0, vol: 0, repsMax: 0, serieVol: 0 }, fechas: {}, n: 0 };
+    const h = hist[e.ejercicioId] ||= {};
     const m = metricas(e);
-    const sinPeso = m.pesoMax === 0;
-    const nuevos = [];
-    for (const k of ['pesoMax', 'rm', 'vol', 'repsMax']) {
-      if (k === 'repsMax' && !sinPeso) continue;          // reps solo cuentan en ejercicios sin peso
-      if (m[k] > est.mejor[k] + 1e-9) {
-        if (est.n > 0 && est.mejor[k] > 0) nuevos.push({ k, valor: m[k], antes: est.mejor[k] });
-        est.mejor[k] = m[k];
-        est.fechas[k] = e.fecha;
-      }
+    for (const k of METRICAS_PR(m.pesoMax === 0)) {
+      const med = medallaDe(m[k], h[k] || [], e.fecha);
+      if (med) anotar(e, { k, valor: m[k], ...med });
+    }
+    for (const k of ['pesoMax', 'rm', 'vol', 'repsMax', 'serieVol']) {
+      (h[k] ||= []).push({ f: e.fecha, v: m[k] });
+      if (m[k] > est.mejor[k] + 1e-9) { est.mejor[k] = m[k]; est.fechas[k] = e.fecha; }
     }
     est.n++;
-    if (nuevos.length) prs[e.id] = nuevos;
+    const cat = ejercicio(e.ejercicioId).categoriaId;
+    if (cat && S.categorias[cat] && m.vol > 0) {
+      grupo(e, 'volDia', diaCat, e.fecha, cat, m.vol);
+      grupo(e, 'volSemana', semCat, lunesDe(e.fecha), cat, m.vol);
+    }
   }
-  cacheRec = { v: VERSION_DATOS, porEj, prs };
+  for (const id in prs) prs[id].sort((x, y) => RANGO_MEDALLA[y.medalla] - RANGO_MEDALLA[x.medalla]);
+  cacheRec = { v: VERSION_DATOS, porEj, prs, hist };
   return cacheRec;
 }
-const badgesPR = id => (records().prs[id] || []).map(p => prBadge(NOMBRE_METRICA[p.k])).join('');
+/** Insignias de récord de un entreno; si son muchos, una por medalla («3 récords») */
+function badgesPR(id) {
+  const l = records().prs[id] || [];
+  if (l.length <= 2) return l.map(p => prBadge(nombrePR(p), p.medalla)).join('');
+  return ['oro', 'plata', 'bronce'].map(m => { const n = l.filter(p => p.medalla === m).length; return n ? prBadge(n > 1 ? `${n} récords` : nombrePR(l.find(p => p.medalla === m)), m) : ''; }).join('');
+}
+/** Texto de un récord en una línea: «🥇 Peso máximo: 40 kg» */
+const lineaPR = p => `${MEDALLAS[p.medalla].e} ${nombrePR(p)}: ${FMT_METRICA[p.k](p.valor)}`;
 
 function resumenSeries(e) {
   const s = e.series;
@@ -723,11 +779,12 @@ function listaPorDia(lista) {
 function celebrar(logros) {
   const c = document.createElement('div');
   c.className = 'celebra';
-  const varios = logros.length > 1;
+  const varios = logros.length > 1, n = logros.reduce((a, l) => a + l.prs.length, 0);
+  const med = mejorMedalla(logros.flatMap(l => l.prs)) || 'oro';
   c.innerHTML = `<div class="caja" role="dialog" aria-label="Nuevo récord">
-    <div class="copa">${I.copa.replace('class="ico"', 'width="64" height="64"')}</div>
-    <h2>¡${varios ? `${logros.length} récords nuevos` : 'Nuevo récord'}!</h2>${varios ? '' : `<p>${esc(logros[0].nombre)}</p>`}
-    <ul>${logros.flatMap(l => l.prs.map(p => `<li><b>${varios ? esc(l.nombre) + ' · ' : ''}${NOMBRE_METRICA[p.k]}: ${FMT_METRICA[p.k](p.valor)}</b><small>Antes: ${FMT_METRICA[p.k](p.antes)}</small></li>`)).join('')}</ul>
+    <div class="medalla-grande" aria-hidden="true">${MEDALLAS[med].e}</div>
+    <h2>¡${n > 1 ? `${n} récords nuevos` : 'Nuevo récord'}!</h2>${varios ? '' : `<p>${esc(logros[0].nombre)}</p>`}
+    <ul>${logros.flatMap(l => l.prs.map(p => `<li><b>${varios ? esc(l.nombre) + ' · ' : ''}${lineaPR(p)}</b><small>${MEDALLAS[p.medalla].t}: ${MEDALLAS[p.medalla].d}. Antes: ${FMT_METRICA[p.k](p.antes)}</small></li>`)).join('')}</ul>
     <button class="btn primario ancho" type="button">¡A por más!</button></div>`;
   c.onclick = ev => { if (ev.target === c || ev.target.closest('button')) c.remove(); };
   document.body.append(c);
@@ -760,7 +817,8 @@ function mostrarResumen({ titulo, sub, regs, inicio }) {
   c.innerHTML = `<div class="caja resumen" role="dialog" aria-label="${esc(titulo)}">
     <h2>${esc(titulo)}</h2><p>${esc(sub)}</p>
     <div class="tiles">${duracion ? tile('Duración', duracion) : ''}${tile('Series', series)}${vol ? tile('Volumen', fmtVol(vol), pctTotal == null ? '' : pctTotal ? `${pctTotal > 0 ? '+' : '−'}${Math.abs(pctTotal)} % vs. última` : 'Igual que la última') : ''}</div>
-    ${logros.length ? `<ul class="logros">${logros.map(l => `<li><span class="copa">${I.copa}</span><div><b>Récord en ${esc(l.nombre)}</b>${l.prs.map(p => `<small>${NOMBRE_METRICA[p.k]}: <b>${FMT_METRICA[p.k](p.valor)}</b> (antes ${FMT_METRICA[p.k](p.antes)})</small>`).join('')}</div></li>`).join('')}</ul>` : ''}
+    ${logros.length ? `<ul class="logros">${logros.map(l => `<li><span class="copa medalla" aria-hidden="true">${MEDALLAS[mejorMedalla(l.prs)].e}</span><div><b>Récord en ${esc(l.nombre)}</b>${l.prs.map(p => `<small>${MEDALLAS[p.medalla].e} ${nombrePR(p)}: <b>${FMT_METRICA[p.k](p.valor)}</b> (antes ${FMT_METRICA[p.k](p.antes)})</small>`).join('')}</div></li>`).join('')}</ul>
+    <p class="nota">🥇 récord histórico · 🥈 mejor del último año · 🥉 mejor de los últimos 3 meses</p>` : ''}
     <ul class="ejs">${filas.join('')}</ul>
     <p class="nota">▲▼ = volumen frente a la última vez que hiciste cada ejercicio</p>
     <button class="btn primario ancho" type="button">${logros.length ? '¡A por más!' : 'Hecho'}</button></div>`;
@@ -909,9 +967,9 @@ function vistaInicio() {
         <a class="card fila" href="#/peso"><div class="cuerpo"><div class="tit">${fmtKg(ultimoPeso.kg)}</div><div class="sub">${mayus(haceDias(ultimoPeso.fecha))}</div></div></a>` : ''}
       ${prsRecientes.length ? `<h2 class="sec">Récords recientes</h2>
         <div class="card">${prsRecientes.map(e => `<a class="fila" href="#/progreso/e/${e.ejercicioId}" style="--cat:${colorEj(e.ejercicioId)}">
-          <span style="color:var(--gold)">${I.copa}</span>
+          <span class="medalla" aria-hidden="true">${MEDALLAS[mejorMedalla(records().prs[e.id])].e}</span>
           <div class="cuerpo"><div class="tit">${esc(nomEj(ejercicio(e.ejercicioId)))}</div>
-            <div class="sub">${records().prs[e.id].map(p => `${NOMBRE_METRICA[p.k]}: ${FMT_METRICA[p.k](p.valor)}`).join(' · ')}</div></div>
+            <div class="sub">${records().prs[e.id].map(lineaPR).join(' · ')}</div></div>
           <div class="der"><small>${fechaCorta(e.fecha)}</small></div></a>`).join('')}</div>` : ''}
       <h2 class="sec">Últimos entrenos</h2>
       ${ultimosDias.length ? listaPorDia(recientes.filter(e => ultimosDias.includes(e.fecha)))
@@ -1490,10 +1548,11 @@ function recordEnVivo(est) {
     return { r: aNum(s.r) || 0, kg: (c ? aNumSigno(s.kg) : aNum(s.kg)) || 0, c };
   });
   const m = metricas({ series: hechas, fecha: est.fecha?.() || hoyISO() });
-  const avisados = est.avisados ||= [];
-  const nuevos = [];
-  for (const k of m.pesoMax ? ['pesoMax', 'rm', 'vol'] : ['repsMax']) {
-    if (rec.mejor[k] > 0 && m[k] > rec.mejor[k] + 1e-9 && !avisados.includes(k)) { avisados.push(k); nuevos.push({ k, valor: m[k], antes: rec.mejor[k] }); }
+  const avisados = est.avisados && !Array.isArray(est.avisados) ? est.avisados : (est.avisados = {});
+  const nuevos = [], h = records().hist[ejId] || {}, fecha = est.fecha?.() || hoyISO();
+  for (const k of METRICAS_PR(!m.pesoMax)) {
+    const med = medallaDe(m[k], (h[k] || []).filter(p => p.f <= fecha), fecha);
+    if (med && RANGO_MEDALLA[med.medalla] > (avisados[k] || 0)) { avisados[k] = RANGO_MEDALLA[med.medalla]; nuevos.push({ k, valor: m[k], ...med }); }
   }
   if (nuevos.length) avisoRecord(nomEj(ejercicio(ejId)), nuevos);
 }
@@ -1502,8 +1561,8 @@ function avisoRecord(nombre, prs) {
   const d = document.createElement('div');
   d.className = 'aviso-record';
   d.setAttribute('role', 'status');
-  d.innerHTML = `<span class="copa">${I.copa}</span><div><b>¡Récord en ${esc(nombre)}!</b>
-    ${prs.map(p => `<small>${NOMBRE_METRICA[p.k]}: ${FMT_METRICA[p.k](p.valor)} <i>(antes ${FMT_METRICA[p.k](p.antes)})</i></small>`).join('')}</div>`;
+  d.innerHTML = `<span class="copa medalla" aria-hidden="true">${MEDALLAS[mejorMedalla(prs)].e}</span><div><b>¡Récord en ${esc(nombre)}!</b>
+    ${prs.map(p => `<small>${lineaPR(p)} <i>(antes ${FMT_METRICA[p.k](p.antes)})</i></small>`).join('')}</div>`;
   d.onclick = () => d.remove();
   document.body.append(d);
   try { navigator.vibrate?.([60, 40, 120]); } catch { /* sin vibración */ }
@@ -1754,7 +1813,7 @@ function vistaRegistrar(e) {
         $('#cats').innerHTML = [`<button type="button" class="chip ${!catFiltro ? 'on' : ''}" data-cat="">Todas</button>`,
           ...categorias().map(c => `<button type="button" class="chip ${catFiltro === c.id ? 'on' : ''}" data-cat="${c.id}" style="--cat:${colorCat(c)}"><i class="punto"></i>${esc(c.nombre)}</button>`)].join('');
         const lista = ejercicios(catFiltro || undefined);
-        $('#ejs').innerHTML = lista.length ? lista.map(x => `<button type="button" class="chip ${ejSel === x.id ? 'on' : ''}" data-ej="${x.id}" style="--cat:${colorEj(x.id)}">${catFiltro ? '' : '<i class="punto"></i>'}${esc(catFiltro ? x.nombre : nomEj(x))}</button>`).join('')
+        $('#ejs').innerHTML = lista.length ? lista.map(x => `<button type="button" class="chip ${ejSel === x.id ? 'on' : ''}" data-ej="${x.id}" style="--cat:${colorEj(x.id)}">${catFiltro ? '' : '<i class="punto"></i>'}${esc(catFiltro ? nomCorto(x) : nomEj(x))}</button>`).join('')
           : '<p class="nota">No hay ejercicios en esta categoría todavía.</p>';
         if (catFiltro) $('#ne-cat').value = catFiltro;
         $('#tit-ejs').textContent = catFiltro ? `Ejercicio · ${categoria(catFiltro).nombre}` : 'Ejercicio · todos';
@@ -1980,7 +2039,7 @@ function vistaFormRutina(rut) {
           : '<div class="vacio" style="padding:16px">Añade ejercicios desde abajo.</div>';
         $('#disp').innerHTML = categorias().map(c => {
           const libres = ejercicios(c.id).filter(x => !sel.includes(x.id));
-          return libres.length ? `<p class="nota" style="margin:6px 0 6px">${esc(c.nombre)}</p><div class="chips">${libres.map(x => `<button type="button" class="chip" data-anade="${x.id}" style="--cat:${colorCat(c)}"><i class="punto"></i>${esc(x.nombre)}</button>`).join('')}</div>` : '';
+          return libres.length ? `<p class="nota" style="margin:6px 0 6px">${esc(c.nombre)}</p><div class="chips">${libres.map(x => `<button type="button" class="chip" data-anade="${x.id}" style="--cat:${colorCat(c)}"><i class="punto"></i>${esc(nomCorto(x))}</button>`).join('')}</div>` : '';
         }).join('');
       }
       f.onclick = ev => {
@@ -2135,7 +2194,7 @@ const bindRango = () => $$('[data-rango]').forEach(b => b.onclick = () => { P.ra
 
 function selectorProgreso(actual) {
   const opciones = [['', 'General'], ...categorias().map(c => [`c/${c.id}`, `Grupo · ${c.nombre}`]),
-    ...categorias().flatMap(c => ejercicios(c.id).map(x => [`e/${x.id}`, `${c.nombre} - ${x.nombre}`]))];
+    ...categorias().flatMap(c => ejercicios(c.id).map(x => [`e/${x.id}`, `${c.nombre} - ${nomCorto(x)}`]))];
   return `<select id="sel-prog" aria-label="Qué quieres ver" style="margin-bottom:12px">${opciones.map(([v, t]) => `<option value="${v}" ${v === actual ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
 }
 const bindSelector = () => { $('#sel-prog').onchange = ev => { location.hash = `#/progreso${ev.target.value ? '/' + ev.target.value : ''}`; }; };
@@ -2325,7 +2384,7 @@ function vistaProgresoCategoria(cat) {
     <div class="card">${ejs.length ? ejs.map(x => {
       const est = records().porEj[x.id];
       return `<a class="fila" href="#/progreso/e/${x.id}" style="--cat:${color}"><i class="punto"></i>
-        <div class="cuerpo"><div class="tit">${esc(x.nombre)}</div><div class="sub">${est ? `${est.n} sesiones` : 'Sin registros'}</div></div>
+        <div class="cuerpo"><div class="tit">${esc(nomCorto(x))}</div><div class="sub">${est ? `${est.n} sesiones` : 'Sin registros'}</div></div>
         <div class="der">${est ? (est.mejor.pesoMax ? fmtKg(est.mejor.pesoMax) : `${fmtN(est.mejor.repsMax)} reps`) : ''}<small>${est ? 'mejor marca' : ''}</small></div></a>`;
     }).join('') : '<div class="vacio">No hay ejercicios.</div>'}</div>`;
 }
@@ -2409,6 +2468,7 @@ function vistaProgresoEjercicio(ej) {
   const est = records().porEj[ej.id];
   const prs = records().prs;
   const sinPeso = est && est.mejor.pesoMax === 0;
+  const prsEj = e => (prs[e.id] || []).filter(p => !p.cat);
   // Un punto por día (si hay dos registros el mismo día, se combinan)
   const porDia = {};
   for (const e of lista) (porDia[e.fecha] ||= []).push(e);
@@ -2418,12 +2478,12 @@ function vistaProgresoEjercicio(ej) {
     return {
       pesoMax: Math.max(...ms.map(m => m.pesoMax)), rm: Math.max(...ms.map(m => m.rm)),
       vol: ms.reduce((a, m) => a + m.vol, 0), repsMax: Math.max(...ms.map(m => m.repsMax)),
-      pr: k => porDia[f].some(e => (prs[e.id] || []).some(p => p.k === k)),
+      pr: k => porDia[f].some(e => (prs[e.id] || []).some(p => p.k === k && p.medalla === 'oro')),
       resumen: porDia[f].map(resumenSeries).join(' + '),
     };
   };
   const puntos = k => dias.map(f => { const m = mDia(f); return { x: f, y: m[k], pr: m.pr(k), tip: `${fechaCorta(f, true)}\n${FMT_METRICA[k](m[k])}\n${m.resumen}${m.pr(k) ? '\n🏆 Récord' : ''}` }; });
-  const historialPR = todos.filter(e => prs[e.id]).reverse();
+  const historialPR = todos.filter(e => prsEj(e).length).reverse();
   return `
     <div class="tiles dos">
       ${est ? (sinPeso ? tile('Más repeticiones', fmtN(est.mejor.repsMax), fechaCorta(est.fechas.repsMax)) :
@@ -2454,9 +2514,9 @@ function vistaProgresoEjercicio(ej) {
     </div>` : ''}
     <h2 class="sec">Historial de récords</h2>
     <div class="card">${historialPR.length ? historialPR.map(e => `<a class="fila" href="#/entreno/${e.id}">
-      <span style="color:var(--gold)">${I.copa}</span>
-      <div class="cuerpo"><div class="tit">${prs[e.id].map(p => `${NOMBRE_METRICA[p.k]}: ${FMT_METRICA[p.k](p.valor)}`).join(' · ')}</div>
-        <div class="sub">${esc(resumenSeries(e))} · antes ${prs[e.id].map(p => FMT_METRICA[p.k](p.antes)).join(' / ')}</div></div>
+      <span class="medalla" aria-hidden="true">${MEDALLAS[mejorMedalla(prsEj(e))].e}</span>
+      <div class="cuerpo"><div class="tit">${prsEj(e).map(lineaPR).join(' · ')}</div>
+        <div class="sub">${esc(resumenSeries(e))} · antes ${prsEj(e).map(p => FMT_METRICA[p.k](p.antes)).join(' / ')}</div></div>
       <div class="der"><small>${fechaCorta(e.fecha, true)}</small></div></a>`).join('')
       : '<div class="vacio">Aún no hay récords. ¡Sigue entrenando!</div>'}</div>`;
 }
@@ -2854,7 +2914,7 @@ function vistaEjercicios() {
     <div class="card">${ejs.length ? ejs.map(x => {
       const est = records().porEj[x.id];
       return `<div class="fila" style="--cat:${colorCat(c)}">
-        <a class="cuerpo" href="#/progreso/e/${x.id}"><div class="tit">${esc(x.nombre)}</div><div class="sub">${est ? `${est.n} sesiones · ${est.mejor.pesoMax ? 'máx. ' + fmtKg(est.mejor.pesoMax) : fmtN(est.mejor.repsMax) + ' reps'}` : 'Sin registros'}</div></a>
+        <a class="cuerpo" href="#/progreso/e/${x.id}"><div class="tit">${esc(nomCorto(x))}</div><div class="sub">${est ? `${est.n} sesiones · ${est.mejor.pesoMax ? 'máx. ' + fmtKg(est.mejor.pesoMax) : fmtN(est.mejor.repsMax) + ' reps'}` : 'Sin registros'}</div></a>
         <a class="btn peq" href="#/ejercicio/${x.id}">Editar</a></div>`;
     }).join('') : '<div class="vacio" style="padding:16px">Sin ejercicios</div>'}</div>`;
   const html = `
@@ -2919,9 +2979,15 @@ function vistaFormCategoria(c) {
 }
 
 /* Campos del ejercicio: los usa la página «Editar ejercicio» y la hoja que se abre mientras entrenas */
-function camposEjercicio(x) {
+function camposEjercicio(x, { variantes = false } = {}) {
   const cats = categorias();
   const aj = x ? ajustesDe(x.id) : {};
+  const otras = x ? familiaDe(x).filter(e => e.id !== x.id) : [];
+  const bloqueVariantes = !variantes || !x ? '' : `<fieldset class="variantes"><legend>Variantes (agarres, posiciones…)</legend>
+        <label class="campo"><span>Esta variante se llama</span><input name="variante" maxlength="30" value="${esc(aj.variante || '')}" placeholder="${otras.length ? 'p. ej. Agarre alto' : 'Vacío si no tiene variantes'}"></label>
+        ${otras.length ? `<div class="chips">${otras.map(e => `<a class="chip" href="#/ejercicio/${e.id}">${esc(varianteDe(e) || 'Sin nombre de variante')}</a>`).join('')}</div>` : ''}
+        <div class="nueva-var"><input data-nueva-var maxlength="30" placeholder="Nueva variante, p. ej. Agarre bajo"><button class="btn peq" type="button" data-crear-var>Añadir</button></div>
+        <p class="nota">Cada variante va aparte: sus récords, sugerencias y última vez son solo suyos. Salen juntas con el nombre del ejercicio, p. ej. «${esc(categoria(x.categoriaId).nombre)} - ${esc(x.nombre)} · Agarre bajo». El nombre y el grupo se cambian a la vez en todas.</p></fieldset>`;
   return `
       <label class="campo"><span>Nombre</span><input name="nombre" maxlength="60" value="${esc(x?.nombre || '')}" placeholder="Press de pecho"></label>
       <label class="campo"><span>Categoría</span><select name="cat">${cats.map(c => `<option value="${c.id}" ${x?.categoriaId === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select></label>
@@ -2948,6 +3014,7 @@ function camposEjercicio(x) {
           <label>a <input name="max" inputmode="numeric" value="${aj.max || ''}" placeholder="12"></label>
           <label>subir de <input name="inc" inputmode="decimal" value="${aInputNum(aj.inc)}" placeholder="2,5"> kg</label></div>
         <p class="nota">Cuando llegues al máximo de reps en todas las series (o te sobren 3 o más en la recámara), te sugerirá subir de peso. Si lo dejas vacío, usa uno automático: 8–12 con peso, 12–20 sin peso, 15–25 en core y gemelos.</p></fieldset>
+      ${bloqueVariantes}
       <p class="err" data-err hidden></p>`;
 }
 /** Conecta los campos dentro del formulario f. Al guardar llama alGuardar(ejercicio guardado). */
@@ -2975,6 +3042,25 @@ function bindCamposEjercicio(f, x, alGuardar) {
   const selT = $('[data-sel-tablas]', f);
   if (selT) selT.onclick = ev => { const b = ev.target.closest('[data-t]'); if (b) b.setAttribute('aria-pressed', b.classList.toggle('on')); };
   if (f.cat) { f.cat.onchange = explicar; explicar(); }
+  // Nueva variante: un ejercicio más de la familia, con los mismos ajustes, descanso y tablas
+  const crearVar = $('[data-crear-var]', f);
+  if (crearVar) crearVar.onclick = () => {
+    const inp = $('[data-nueva-var]', f), nombre = inp.value.trim();
+    if (!nombre) { inp.focus(); return toast('Escribe el nombre de la variante'); }
+    const fam = familiaDe(x);
+    if (fam.some(e => varianteDe(e).toLowerCase() === nombre.toLowerCase()) || (f.variante.value.trim().toLowerCase() === nombre.toLowerCase())) return toast('Ya hay una variante con ese nombre');
+    // La de ahora guarda ya el nombre de variante que tenga escrito
+    const mia = f.variante.value.trim();
+    if (mia !== (aj.variante || '')) marcar('ejercicios', { ...x, ajustes: { ...ajustesDe(x.id), variante: mia || undefined } });
+    const raiz = raizDe(x), { variante, base, ...resto } = ajustesDe(x.id);
+    const nueva = { id: uid(), nombre: raiz.nombre, categoriaId: raiz.categoriaId, descanso: x.descanso || 0, corporal: x.corporal || 0,
+      ajustes: { ...resto, base: raiz.id, variante: nombre }, creado: ahora(), borrado: false };
+    marcar('ejercicios', nueva);
+    const ts = tablasDeEj(x.id);
+    if (ts.length) asignarTablas(nueva.id, ts);
+    toast(`Variante «${nombre}» creada`);
+    render();
+  };
   f.onsubmit = ev => {
     ev.preventDefault();
     const err = $('[data-err]', f);
@@ -2987,9 +3073,12 @@ function bindCamposEjercicio(f, x, alGuardar) {
     if (!!min !== !!max || (min && max < min)) return fallo('Pon las dos reps del rango, la segunda igual o mayor (p. ej. 8 a 12).');
     if (inc == null || inc < 0) return fallo('Revisa cuánto subir de peso (p. ej. 2,5).');
     const ajustes = { ...aj, rir, min: undefined, max: undefined, inc: undefined, ...(min ? { min, max } : {}), ...(inc ? { inc } : {}) };
+    if (f.variante) ajustes.variante = f.variante.value.trim() || undefined;
     for (const k of Object.keys(ajustes)) if (ajustes[k] === undefined) delete ajustes[k];
     const obj = { ...(x || {}), id: x?.id || uid(), nombre, categoriaId: f.cat.value, descanso, corporal: f.corporal.checked ? 1 : 0, ajustes, creado: x?.creado || ahora(), borrado: false };
     marcar('ejercicios', obj);
+    // Las demás variantes se llaman igual y van en el mismo grupo
+    if (x) for (const e of familiaDe(obj)) if (e.id !== obj.id && (e.nombre !== nombre || e.categoriaId !== obj.categoriaId)) marcar('ejercicios', { ...e, nombre, categoriaId: obj.categoriaId });
     const selT = $('[data-sel-tablas]', f);
     if (selT) asignarTablas(obj.id, $$('.chip.on', selT).map(c => c.dataset.t));
     alGuardar(obj);
@@ -3001,7 +3090,7 @@ function vistaFormEjercicio(x) {
   const html = `
     ${cabecera(x ? 'Editar ejercicio' : 'Nuevo ejercicio', { atras: '#/ejercicios' })}
     <main class="wrap"><form id="f" novalidate>
-      ${camposEjercicio(x)}
+      ${camposEjercicio(x, { variantes: true })}
       <button class="btn primario ancho" type="submit" ${cats.length ? '' : 'disabled'}>${x ? 'Guardar' : 'Crear ejercicio'}</button>
       ${x ? '<button class="btn peligro ancho" type="button" id="borrar">Borrar ejercicio</button>' : ''}
     </form></main>`;
@@ -3075,7 +3164,7 @@ const Copia = {
       const ej = ejercicio(e.ejercicioId);
       e.series.forEach((s, i) => {
         const kg = Math.max(0, cargaDe(s, e.fecha)), pc = s.c ? pesoCorporalEn(e.fecha)?.kg ?? '' : '';
-        filas.push([e.fecha, categoria(ej.categoriaId).nombre, ej.nombre, i + 1, s.r, kg, pc, s.c ? s.kg || 0 : '', Math.round(s.r * kg * 100) / 100, s.rir ?? '', i ? '' : e.nota || '']);
+        filas.push([e.fecha, categoria(ej.categoriaId).nombre, nomCorto(ej), i + 1, s.r, kg, pc, s.c ? s.kg || 0 : '', Math.round(s.r * kg * 100) / 100, s.rir ?? '', i ? '' : e.nota || '']);
       });
     }
     descargar(`entreno-series-${hoyISO()}.csv`, aCSV(filas), 'text/csv;charset=utf-8');

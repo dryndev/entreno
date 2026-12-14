@@ -597,3 +597,15 @@ button.cal-dia:active { background: var(--line); }
 .sug-mejora > span { flex: 1; min-width: 0; }
 .sug-mejora .ico { width: 13px; height: 13px; vertical-align: -2px; color: var(--accent); }
 #rellenar-todo { margin: 4px 0 2px; }
+
+/* v34: medallas y variantes */
+.pr > span { font-size: 12px; line-height: 1; }
+.pr.plata { color: var(--text2); }
+.pr.bronce { color: #b87333; }
+.medalla { font-size: 22px; line-height: 1; flex: none; }
+.celebra .medalla-grande { font-size: 64px; line-height: 1; margin: 0 auto 6px; text-align: center; }
+.aviso-record .medalla { font-size: 30px; }
+.resumen .logros .medalla { font-size: 24px; }
+.variantes .chips { margin: 8px 0; }
+.nueva-var { display: flex; gap: 8px; margin-top: 8px; }
+.nueva-var input { flex: 1; min-width: 0; }
