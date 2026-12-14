@@ -854,7 +854,7 @@ function vistaInicio() {
   const recientes = entrenos().sort(ordenCron).reverse();
   const ultimosDias = [...new Set(recientes.map(e => e.fecha))].slice(0, 3);
   const ses = leerLocal('sesion', null);
-  const sesionAbierta = ses && S.rutinas[ses.rutinaId] && !S.rutinas[ses.rutinaId].borrado ? S.rutinas[ses.rutinaId] : null;
+  const sesionAbierta = ses && sesionEmpezada(ses) && S.rutinas[ses.rutinaId] && !S.rutinas[ses.rutinaId].borrado ? S.rutinas[ses.rutinaId] : null;
   const html = `
     ${cabecera('Entreno', { derecha: `<a class="icon-btn" href="#/ajustes" aria-label="Ajustes">${I.ajustes}</a>` })}
     <main class="wrap">
@@ -1808,6 +1808,8 @@ function vistaRegistrar(e) {
 }
 
 /* ---------- Rutinas: sesión guiada ---------- */
+/** Una sesión cuenta como empezada (y sale «a medias» en Inicio) solo si ya marcaste alguna serie como hecha */
+const sesionEmpezada = ses => !!ses?.items?.some(it => it.series?.some(s => s.hecha));
 function nuevaSesion(rut) {
   return {
     rutinaId: rut.id, fecha: hoyISO(), inicio: ahora(),
@@ -1821,7 +1823,8 @@ function nuevaSesion(rut) {
 
 function vistaSesion(rut) {
   let ses = leerLocal('sesion', null);
-  if (!ses || ses.rutinaId !== rut.id) { ses = nuevaSesion(rut); guardarLocal('sesion', ses); }
+  // Nueva si es otra rutina, o si la guardada es de otro día y no llegaste a empezarla
+  if (!ses || ses.rutinaId !== rut.id || (!sesionEmpezada(ses) && ses.fecha !== hoyISO())) { ses = nuevaSesion(rut); guardarLocal('sesion', ses); }
   const guardar = () => guardarLocal('sesion', ses);
   const html = `
     ${cabecera(rut.nombre, { atras: '#/' })}
