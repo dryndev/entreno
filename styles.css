@@ -523,3 +523,25 @@ h3 small.como { font-size: 12px; font-weight: 600; color: var(--muted); }
 .plan-dia .hecho { color: var(--accent); font-weight: 800; }
 .plan-sel { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 10px; }
 .plan-sel span { margin: 0; }
+
+/* Calendario con puntos */
+.cal { padding: 12px 10px; margin-bottom: 10px; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cal-cab { text-align: center; font-size: 11px; font-weight: 700; color: var(--muted); padding-bottom: 2px; }
+.cal-dia { display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 52px; padding: 5px 0 6px; border-radius: 10px;
+  background: none; border: 0; color: inherit; font: inherit; }
+button.cal-dia { cursor: pointer; }
+button.cal-dia:active { background: var(--line); }
+.cal.mes .cal-dia { min-height: 44px; }
+.cal-dia .n { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 600; color: var(--text2); border: 2px solid transparent; }
+.cal.mes .cal-dia .n { width: 24px; height: 24px; font-size: 12px; }
+.cal-dia.si .n { color: var(--text); font-weight: 800; }
+.cal-dia.hoy .n { border-color: var(--accent); color: var(--accent); }
+.cal-dia .pts { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; max-width: 38px; }
+.cal-dia .pts i { width: 8px; height: 8px; border-radius: 50%; background: var(--cat); }
+.cal.mes .cal-dia .pts i { width: 6px; height: 6px; }
+.cal-dia .pts i.toca, .cal-nota .punto.toca { opacity: .35; }
+.cal-ley { margin-top: 10px; padding: 0 4px; font-size: 12px; }
+.cal-nota { margin-left: auto; color: var(--muted); gap: 4px !important; }
+.cal-nota .punto { --cat: var(--text2); width: 8px; height: 8px; }
+.cal-nota .punto.toca { margin-left: 6px; }

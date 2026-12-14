@@ -685,7 +685,7 @@ function filaEntreno(e, { conFecha = false } = {}) {
 function listaPorDia(lista) {
   const porDia = {};
   for (const e of lista) (porDia[e.fecha] ||= []).push(e);
-  return Object.keys(porDia).sort().reverse().map(f => `<div class="dia">${etiquetaDia(f)}</div>
+  return Object.keys(porDia).sort().reverse().map(f => `<div class="dia" data-fecha="${f}">${etiquetaDia(f)}</div>
     <div class="card">${porDia[f].sort((a, b) => a.creado.localeCompare(b.creado)).map(e => filaEntreno(e)).join('')}</div>`).join('');
 }
 
@@ -736,6 +736,36 @@ function mostrarResumen({ titulo, sub, regs, inicio }) {
     <button class="btn primario ancho" type="button">${logros.length ? '¡A por más!' : 'Hecho'}</button></div>`;
   c.onclick = ev => { if (ev.target === c || ev.target.closest('button')) c.remove(); };
   document.body.append(c);
+}
+
+
+/* ---------- Calendario con puntos de colores ----------
+ * Cada día: un punto por grupo muscular. Opaco = entrenado; translúcido = lo que toca según el plan
+ * (solo hoy y días futuros, y solo lo que aún no se ha hecho). */
+function puntosDia(f, hoy, cat = '') {
+  const hechas = new Set(entrenos().filter(e => e.fecha === f).map(e => ejercicio(e.ejercicioId).categoriaId));
+  const r = f >= hoy ? rutinaDelDia(f) : null;
+  const tocan = new Set(r ? r.ejercicios.filter(id => S.ejercicios[id] && !S.ejercicios[id].borrado).map(id => ejercicio(id).categoriaId) : []);
+  return categorias().filter(c => !cat || c.id === cat).flatMap(c => hechas.has(c.id) ? [{ c, hecho: true }] : tocan.has(c.id) ? [{ c, hecho: false }] : []);
+}
+function calendario(desde, hasta, { cat = '', mes = false, pulsable = false } = {}) {
+  const hoy = hoyISO(), ini = lunesDe(desde);
+  const celdas = [];
+  for (let f = ini; f <= hasta || idxDia(f) !== 0; f = masDias(f, 1)) {
+    if (f < desde || f > hasta) { celdas.push('<div class="cal-dia fuera"></div>'); continue; }
+    const ps = puntosDia(f, hoy, cat), hecho = ps.some(x => x.hecho);
+    const titulo = `${mayus(DIAS[deISO(f).getDay()])} ${deISO(f).getDate()}: ${ps.length ? ps.map(x => x.c.nombre + (x.hecho ? '' : ' (toca)')).join(', ') : 'nada'}`;
+    const tag = pulsable ? `button type="button" data-dia="${f}"` : 'div';
+    celdas.push(`<${tag} class="cal-dia ${f === hoy ? 'hoy' : ''} ${hecho ? 'si' : ''}" title="${esc(titulo)}" aria-label="${esc(titulo)}">
+      <span class="n">${deISO(f).getDate()}</span>
+      <span class="pts">${ps.map(x => `<i class="${x.hecho ? '' : 'toca'}" style="--cat:${colorCat(x.c)}"></i>`).join('')}</span></${pulsable ? 'button' : 'div'}>`);
+  }
+  const usadas = categorias().filter(c => (!cat || c.id === cat) && celdas.some(h => h.includes(`--cat:${colorCat(c)}`)));
+  return `<div class="card cal ${mes ? 'mes' : ''}">
+    <div class="cal-grid">${['L', 'M', 'X', 'J', 'V', 'S', 'D'].map(d => `<div class="cal-cab">${d}</div>`).join('')}${celdas.join('')}</div>
+    ${usadas.length ? `<div class="leyenda cal-ley">${usadas.map(c => `<span><i class="punto" style="--cat:${colorCat(c)}"></i>${esc(c.nombre)}</span>`).join('')}
+      <span class="cal-nota"><i class="punto"></i>hecho <i class="punto toca"></i>toca</span></div>` : ''}
+  </div>`;
 }
 
 /* ---------- Inicio ---------- */
@@ -814,10 +844,7 @@ function vistaInicio() {
         <div class="chips">${rutinas().map(r => `<a class="chip" href="#/rutina/${r.id}">${I.lista}${esc(r.nombre)}</a>`).join('')}</div>`
         : `<p class="nota" style="margin-top:10px;text-align:center">¿Siempre haces lo mismo? <a href="#/rutina-editar/nueva" style="color:var(--accent);font-weight:600">Crea una rutina</a></p>`}
       <h2 class="sec">Esta semana <a href="#/historial">Ver historial</a></h2>
-      <div class="card semana">${['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d, i) => {
-        const f = masDias(lunes, i);
-        return `<div><div class="d">${d}</div><div class="b ${dias.has(f) ? 'si' : ''} ${f === h ? 'hoy' : ''}">${deISO(f).getDate()}</div></div>`;
-      }).join('')}</div>
+      ${calendario(lunes, masDias(lunes, 6))}
       ${bloquePlan(h, lunes, dias)}
       <div class="tiles" style="margin-top:10px">
         ${tile('Días', dias.size)}
@@ -1893,6 +1920,7 @@ function vistaHistorial() {
       </div>
       <div class="chips" style="margin-bottom:12px">${[`<button type="button" class="chip ${!H.cat ? 'on' : ''}" data-cat="">Todo</button>`,
         ...categorias().map(c => `<button type="button" class="chip ${H.cat === c.id ? 'on' : ''}" data-cat="${c.id}" style="--cat:${colorCat(c)}"><i class="punto"></i>${esc(c.nombre)}</button>`)].join('')}</div>
+      ${H.tipo === 'semana' || H.tipo === 'mes' ? calendario(p.desde, p.hasta, { cat: H.cat, mes: H.tipo === 'mes', pulsable: true }) : ''}
       <div class="tiles">
         ${tile('Días', new Set(lista.map(e => e.fecha)).size)}
         ${tile('Series', totalSeries)}
@@ -1912,6 +1940,14 @@ function vistaHistorial() {
       $$('[data-tipo]').forEach(b => b.onclick = () => { H.tipo = b.dataset.tipo; H.ref = hoyISO(); render(); });
       $$('[data-mover]').forEach(b => b.onclick = () => { H.ref = p.mover(+b.dataset.mover); render(); });
       $$('[data-cat]').forEach(b => b.onclick = () => { H.cat = b.dataset.cat; render(); });
+      // En el mes, tocar un día abre su semana; en la semana, lleva a lo que hiciste ese día
+      $$('[data-dia]').forEach(b => b.onclick = () => {
+        const f = b.dataset.dia;
+        if (H.tipo === 'mes') { H.tipo = 'semana'; H.ref = f; render(); return; }
+        const d = $(`[data-fecha="${f}"]`);
+        if (d) d.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        else toast(f >= hoyISO() ? (rutinaDelDia(f) ? `Toca: ${rutinaDelDia(f).nombre}` : 'Descanso') : 'Ese día no entrenaste');
+      });
     },
   };
 }
