@@ -903,6 +903,121 @@ const Descanso = {
   },
 };
 
+/* ---------- Selector de pesos (tablas con los pesos de una máquina o de las mancuernas) ---------- */
+/** Solo en este móvil: selectorPesos = { activo, tablas: [{ id, nombre, pesos: [3, 6, 8…] }] }; tablaEj = { ejercicioId: tablaId } */
+const confPesos = () => { const c = leerLocal('selectorPesos', null) || {}; return { activo: !!c.activo, tablas: Array.isArray(c.tablas) ? c.tablas : [] }; };
+const guardarConfPesos = c => guardarLocal('selectorPesos', c);
+const tablaEjMap = () => leerLocal('tablaEj', {}) || {};
+function asignarTabla(ejId, tablaId) { const m = tablaEjMap(); if (tablaId) m[ejId] = tablaId; else delete m[ejId]; guardarLocal('tablaEj', m); }
+/** Pesos de la tabla del ejercicio si el modo está activado y tiene una asignada; si no, null */
+function pesosDe(ejId) {
+  const c = confPesos();
+  if (!c.activo || !ejId) return null;
+  const t = c.tablas.find(t => t.id === tablaEjMap()[ejId]);
+  return t && t.pesos.length ? t.pesos : null;
+}
+/** "3, 6, 8, 16, 22,5" -> [3, 6, 8, 16, 22.5] (ordenados y sin repetir). null si algo no es un número */
+function leerPesos(txt) {
+  const out = [];
+  for (let t of String(txt || '').split(/[;\s]+|,\s+/)) {
+    t = t.replace(/,$/, '');
+    if (!t) continue;
+    for (const u of (t.match(/,/g) || []).length > 1 ? t.split(',') : [t]) {
+      const n = aNum(u);
+      if (n == null) return null;
+      out.push(n);
+    }
+  }
+  return [...new Set(out)].sort((a, b) => a - b);
+}
+const textoPesos = ps => ps.map(w => valorInput(w)).join(', ');
+
+function vistaSelectorPesos() {
+  const c = confPesos(), m = tablaEjMap(), ejs = ejercicios();
+  const usadaEn = t => ejs.filter(e => m[e.id] === t.id).map(e => e.nombre);
+  const info = t => { const u = usadaEn(t); return `${t.pesos.length ? `${t.pesos.length} pesos` : 'Sin pesos todavía'}${u.length ? ` · en ${u.map(esc).join(', ')}` : ' · sin ejercicios'}`; };
+  const html = `
+    ${cabecera('Pesos', { atras: '#/ajustes' })}
+    <main class="wrap">
+      <div class="card pad"><label class="interruptor"><input type="checkbox" id="sp-activo" ${c.activo ? 'checked' : ''}>
+        <span><b>Elegir el peso de una lista</b><br><small>En los ejercicios que tengan tabla, el peso de cada serie se elige en un desplegable con los pesos de la máquina o de las mancuernas, y − / + saltan al peso anterior o al siguiente.</small></span></label></div>
+      <h2 class="sec">Tablas de pesos</h2>
+      ${c.tablas.length ? '' : '<p class="nota">Crea una tabla por cada máquina o juego de pesos, por ejemplo «De uno en uno» o «De dos en dos».</p>'}
+      ${c.tablas.map(t => `<div class="card pad tabla-pesos" data-tabla="${t.id}">
+        <label class="campo"><span>Nombre</span><input data-t-nombre maxlength="40" value="${esc(t.nombre)}" placeholder="Mancuernas"></label>
+        <label class="campo"><span>Pesos en kg, separados por comas</span><input data-t-pesos inputmode="decimal" value="${esc(textoPesos(t.pesos))}" placeholder="3, 6, 8, 16, 22"></label>
+        <div class="gen-pesos"><span>Rellenar de</span><input data-g-de inputmode="decimal" placeholder="1" aria-label="Desde"><span>a</span><input data-g-a inputmode="decimal" placeholder="30" aria-label="Hasta"><span>, cada</span><input data-g-cada inputmode="decimal" placeholder="1" aria-label="De cuánto en cuánto"><span>kg</span>
+          <button class="btn peq" type="button" data-g>Rellenar</button></div>
+        <p class="nota" data-t-info style="padding:0">${info(t)}</p>
+        <p class="err" data-t-err hidden></p>
+        <button class="btn peq peligro" type="button" data-t-borrar style="justify-self:start">${I.papelera} Borrar tabla</button>
+      </div>`).join('')}
+      <button class="btn ancho" type="button" id="sp-nueva">${I.mas} Nueva tabla</button>
+      <h2 class="sec">Tabla de cada ejercicio</h2>
+      ${!c.tablas.length ? '<p class="nota">Cuando tengas alguna tabla podrás ponérsela aquí a tus ejercicios.</p>'
+        : !ejs.length ? '<p class="nota">Aún no tienes ejercicios.</p>'
+        : `<div class="card pad comparar-con">${ejs.map(e => `<label class="fila-comp"><span>${esc(e.nombre)}</span>
+          <select data-ej-tabla="${e.id}"><option value="">Sin tabla</option>${c.tablas.map(t => `<option value="${t.id}" ${m[e.id] === t.id ? 'selected' : ''}>${esc(t.nombre)}</option>`).join('')}</select></label>`).join('')}</div>`}
+      <p class="nota">También puedes elegirla al editar cada ejercicio. Las tablas se guardan solo en este móvil.</p>
+    </main>`;
+  return {
+    html,
+    formulario: true,
+    bind() {
+      $('#sp-activo').onchange = ev => {
+        const c = confPesos(); c.activo = ev.target.checked; guardarConfPesos(c);
+        toast(c.activo ? 'Selector de pesos activado' : 'Selector de pesos desactivado');
+      };
+      $('#sp-nueva').onclick = () => {
+        const c = confPesos();
+        c.tablas.push({ id: uid(), nombre: `Tabla ${c.tablas.length + 1}`, pesos: [] });
+        guardarConfPesos(c);
+        render();
+        setTimeout(() => $$('[data-t-pesos]').at(-1)?.focus(), 50);
+      };
+      $$('.tabla-pesos').forEach(card => {
+        const id = card.dataset.tabla, err = $('[data-t-err]', card), inpPesos = $('[data-t-pesos]', card);
+        const cambiar = fn => { const c = confPesos(), t = c.tablas.find(t => t.id === id); if (!t) return; fn(t); guardarConfPesos(c); $('[data-t-info]', card).innerHTML = info(t); };
+        $('[data-t-nombre]', card).onchange = ev => cambiar(t => { t.nombre = ev.target.value.trim() || 'Sin nombre'; });
+        const guardarPesos = () => {
+          const ps = leerPesos(inpPesos.value);
+          if (!ps) { err.textContent = 'Revisa los pesos: solo números separados por comas (p. ej. 3, 6, 8, 16, 22,5).'; err.hidden = false; return; }
+          err.hidden = true;
+          cambiar(t => { t.pesos = ps; });
+          inpPesos.value = textoPesos(ps);
+        };
+        inpPesos.onchange = guardarPesos;
+        const cada = $('[data-g-cada]', card);
+        $('[data-g]', card).onclick = () => {
+          const de = aNum($('[data-g-de]', card).value || '1'), a = aNum($('[data-g-a]', card).value), paso = aNum(cada.value || '1');
+          if (de == null || a == null || !(paso > 0) || a < de || (a - de) / paso > 300) {
+            err.textContent = 'Pon desde qué peso, hasta cuál y de cuánto en cuánto (p. ej. de 2 a 30, cada 2 kg).'; err.hidden = false; return;
+          }
+          const ps = [];
+          for (let w = de; w <= a + 1e-9; w = redondea2(w + paso)) ps.push(redondea2(w));
+          inpPesos.value = textoPesos(ps);
+          guardarPesos();
+          toast(`${ps.length} pesos`);
+        };
+        $('[data-t-borrar]', card).onclick = () => {
+          const c = confPesos(), t = c.tablas.find(t => t.id === id);
+          if (!t || !confirm(`¿Borrar la tabla «${t.nombre}»? Los ejercicios que la usan volverán a escribir el peso a mano.`)) return;
+          c.tablas = c.tablas.filter(x => x.id !== id);
+          guardarConfPesos(c);
+          const m = tablaEjMap();
+          for (const k in m) if (m[k] === id) delete m[k];
+          guardarLocal('tablaEj', m);
+          render();
+        };
+      });
+      $$('[data-ej-tabla]').forEach(sel => sel.onchange = () => {
+        asignarTabla(sel.dataset.ejTabla, sel.value);
+        const y = scrollY; render(); scrollTo(0, y);
+      });
+    },
+  };
+}
+
 /* ---------- Editor de series (registro y rutinas) ---------- */
 /**
  * est = { series: [{r, kg, c, rir, hecha}], previas: [{r, kg, c, rir}], ejId(), corporal(), fecha(), sinAvisos }
@@ -930,6 +1045,15 @@ function editorSeries(el, est, alCambiar = () => {}) {
       <button type="button" data-paso="${campo}" data-i="${i}" data-d="-1" aria-label="${etiqueta} serie ${i + 1}: uno menos">−</button>
       <input data-${campo}="${i}" inputmode="decimal" placeholder="${ph}" value="${valor}" aria-label="${etiqueta} serie ${i + 1}">
       <button type="button" data-paso="${campo}" data-i="${i}" data-d="1" aria-label="${etiqueta} serie ${i + 1}: uno más">+</button></div>`;
+  /** Igual que el de kg pero con un desplegable con los pesos de la tabla del ejercicio */
+  const stepperPesos = (i, s, ph, etiqueta, tabla) => {
+    const v = aNumSigno(s.kg);
+    const ops = v != null && !tabla.includes(v) ? [...tabla, v].sort((a, b) => a - b) : tabla;
+    return `<div class="stp">
+      <button type="button" data-paso="kg" data-i="${i}" data-d="-1" aria-label="${etiqueta} serie ${i + 1}: peso anterior">−</button>
+      <select data-kg="${i}" class="${v == null ? 'vacio' : ''}" aria-label="${etiqueta} serie ${i + 1}"><option value="">${ph}</option>${ops.map(w => `<option value="${valorInput(w)}" ${v === w ? 'selected' : ''}>${valorInput(w)}</option>`).join('')}</select>
+      <button type="button" data-paso="kg" data-i="${i}" data-d="1" aria-label="${etiqueta} serie ${i + 1}: peso siguiente">+</button></div>`;
+  };
   function pintar() {
     const corp = !!est.corporal?.();
     const pc = corp ? pesoCorporalEn(est.fecha?.() || hoyISO()) : null;
@@ -937,6 +1061,7 @@ function editorSeries(el, est, alCambiar = () => {}) {
       ? `<p class="nota pc-info">${I.persona} Peso corporal: <b>${fmtKg(pc.kg)}</b> ${pc.fecha === (est.fecha?.() || hoyISO()) ? 'de ese día' : `(del ${fechaCorta(pc.fecha)}, el más cercano)`}. Los kg son extra (en negativo si es con ayuda).</p>`
       : `<p class="nota pc-info">${I.persona} No tienes ningún peso registrado: <a href="#/peso">apúntalo en «Peso»</a> para sumarlo. Los kg son extra.</p>`;
     const varias = est.series.length > 1;
+    const tabla = pesosDe(est.ejId?.());
     el.innerHTML = `${infoPC}<div class="card series2"><div class="ser-cab"><span>#</span><span>Reps</span><span></span><span>${corp ? 'Kg extra' : 'Kg'}</span><span>Hecha</span><span></span></div>
       ${est.series.map((s, i) => {
         const p = pista(i), c = corp && conPC(s), rir = rirDe(s, i);
@@ -951,7 +1076,7 @@ function editorSeries(el, est, alCambiar = () => {}) {
             <button type="button" class="num" data-num="${i}" aria-label="Serie ${i + 1}: más opciones (fallo, borrar…)" aria-expanded="${deslizada === i}"><span class="n">${i + 1}<span class="corona" hidden title="¡Sería récord!">${I.corona}</span></span>${marcas.map(m => `<small>${m}</small>`).join('')}</button>
             ${stepper('r', i, valorInput(s.r), p ? valorInput(p.r) : '10', 'Reps')}
             <span class="x">×</span>
-            ${stepper('kg', i, valorInput(s.kg), c ? (p && p.kg ? aInputNum(p.kg) : '+0') : p && p.kg ? aInputNum(p.kg) : '—', c ? 'Kg extra' : 'Kg')}
+            ${(tabla ? (v, ph, et) => stepperPesos(i, s, ph, et, tabla) : (v, ph, et) => stepper('kg', i, v, ph, et))(valorInput(s.kg), c ? (p && p.kg ? aInputNum(p.kg) : '+0') : p && p.kg ? aInputNum(p.kg) : '—', c ? 'Kg extra' : 'Kg')}
             <button type="button" class="check" data-hecha="${i}" aria-pressed="${!!s.hecha}" aria-label="Serie ${i + 1} hecha: empezar descanso">${I.check}</button>
             <button type="button" class="grip" data-num="${i}" tabindex="-1" aria-hidden="true">${I.desliza}</button>
           </div></div>
@@ -972,13 +1097,15 @@ function editorSeries(el, est, alCambiar = () => {}) {
     } else {
       const c = !!est.corporal?.() && conPC(s);
       const base = (c ? aNumSigno(s.kg) : aNum(s.kg)) ?? (p?.kg || 0);
-      const n = redondea2(base + d);
+      const tabla = pesosDe(est.ejId?.());
+      const n = !tabla ? redondea2(base + d)
+        : d > 0 ? (tabla.find(w => w > base + 1e-9) ?? tabla.at(-1)) : ([...tabla].reverse().find(w => w < base - 1e-9) ?? tabla[0]);
       s.kg = c ? n : Math.max(0, n);
       s.editada = true;
       if (s.c === undefined && p?.c !== undefined) s.c = p.c;
     }
     const inp = $(`[data-${campo}="${i}"]`, el);
-    if (inp) inp.value = valorInput(s[campo]);
+    if (inp) { inp.value = valorInput(s[campo]); inp.classList.toggle('vacio', inp.value === ''); }
     coronas();
     alCambiar();
   }
@@ -1086,7 +1213,7 @@ function editorSeries(el, est, alCambiar = () => {}) {
   el.oninput = ev => {
     const t = ev.target;
     if (t.dataset.r) Object.assign(est.series[+t.dataset.r], { r: t.value, editada: true });
-    if (t.dataset.kg) Object.assign(est.series[+t.dataset.kg], { kg: t.value, editada: true });
+    if (t.dataset.kg) { Object.assign(est.series[+t.dataset.kg], { kg: t.value, editada: true }); if (t.tagName === 'SELECT') t.classList.toggle('vacio', t.value === ''); }
     coronas();
     alCambiar();
   };
@@ -1222,6 +1349,11 @@ function sugerencia(ejId, prev) {
     tipo = 'mantener'; reps = x => dentro(clave(x) === clave(trabajo[0]) ? x.r + 1 : x.r);
     motivo = `Mismo peso y una rep más por serie, hasta llegar a ${a.max}.`;
   }
+  // Con tabla de pesos: el peso siguiente o el anterior de la tabla en vez de sumar o restar el incremento
+  const tabla = pesosDe(ejId);
+  if (tabla && tipo === 'subir') kg = tabla.find(w => w > base + 1e-9) ?? base;
+  if (tabla && tipo === 'bajar') kg = [...tabla].reverse().find(w => w < base - 1e-9) ?? base;
+  if (kg === base && tipo !== 'mantener') { tipo = 'mantener'; reps = x => dentro(x.r + 1); motivo += ' Ya estás en el extremo de la tabla de pesos.'; }
   kg = Math.round(kg * 100) / 100;
   const series = ss.map(x => ({ r: reps(x), kg, c: trabajo[0].c }));
   const rs = series.map(x => x.r);
@@ -2462,6 +2594,13 @@ function camposEjercicio(x) {
         <p class="nota" data-desc-hereda></p></fieldset>
       <label class="interruptor"><input type="checkbox" name="corporal" ${x?.corporal ? 'checked' : ''}>
         <span><b>Añadir peso corporal</b><br><small>Para dominadas, fondos… Cada serie tendrá la casilla «PC» (marcada por defecto) que suma tu peso de ese día, o el más cercano. Los kg que escribas serán extra, y en negativo si usas máquina con ayuda.</small></span></label>
+      ${(() => {
+        const cp = confPesos();
+        if (!cp.tablas.length) return cp.activo ? '<p class="nota">Para elegir el peso de una lista, crea una tabla de pesos en Ajustes › Selector de pesos.</p>' : '';
+        const actual = x ? tablaEjMap()[x.id] : '';
+        return `<label class="campo"><span>Tabla de pesos</span><select name="tablaPesos"><option value="">Sin tabla (escribir el peso)</option>${cp.tablas.map(t => `<option value="${t.id}" ${actual === t.id ? 'selected' : ''}>${esc(t.nombre)}${t.pesos.length ? ` (${textoPesos(t.pesos.slice(0, 6))}${t.pesos.length > 6 ? '…' : ''})` : ''}</option>`).join('')}</select></label>
+          ${cp.activo ? '' : '<p class="nota">El selector de pesos está desactivado: actívalo en Ajustes › Selector de pesos para que salga el desplegable.</p>'}`;
+      })()}
       <fieldset><legend>Fallo o recámara, por defecto</legend>
         <div class="chips" data-sel-rir>${[[0, 'Al fallo'], [1, '1 en recámara'], [2, '2'], [3, '3'], [4, '4'], ['u', 'Lo de la última vez']].map(([v, t]) =>
           `<button type="button" class="chip ${String(aj.rir ?? 0) === String(v) ? 'on' : ''}" data-v="${v}">${t}</button>`).join('')}</div>
@@ -2511,6 +2650,7 @@ function bindCamposEjercicio(f, x, alGuardar) {
     for (const k of Object.keys(ajustes)) if (ajustes[k] === undefined) delete ajustes[k];
     const obj = { ...(x || {}), id: x?.id || uid(), nombre, categoriaId: f.cat.value, descanso, corporal: f.corporal.checked ? 1 : 0, ajustes, creado: x?.creado || ahora(), borrado: false };
     marcar('ejercicios', obj);
+    if (f.tablaPesos) asignarTabla(obj.id, f.tablaPesos.value);
     alGuardar(obj);
   };
 }
@@ -2642,6 +2782,9 @@ function vistaAjustes() {
             : 'Este móvil o navegador no permite ventanas flotantes en apps web (en iPhone no está disponible).'}</small></span></label>
         <button class="btn peq" type="button" id="probar-descanso" style="justify-self:start">${I.reloj} Probar (5 s)</button>
       </div>
+      <h2 class="sec">Selector de pesos</h2>
+      <a class="card fila enlace-comp" href="#/pesos-maquina"><span class="ico-comp">${I.peso}</span>
+        <div class="cuerpo"><div class="tit">Tablas de pesos</div><div class="sub">${(() => { const cp = confPesos(); return cp.activo ? `Activado · ${cp.tablas.length} ${cp.tablas.length === 1 ? 'tabla' : 'tablas'}` : 'Elige el peso de cada serie de una lista (3, 6, 8, 16…)'; })()}</div></div><span class="der">›</span></a>
       <h2 class="sec">Comparar con la población</h2>
       ${enlaceComparativa()}
       <h2 class="sec">Hoja de Google</h2>
@@ -2768,6 +2911,7 @@ function render() {
     case 'ejercicio': v = vistaFormEjercicio(p[1] === 'nuevo' ? null : S.ejercicios[p[1]]); break;
     case 'ajustes': v = vistaAjustes(); break;
     case 'comparativa': v = vistaComparativa(); break;
+    case 'pesos-maquina': v = vistaSelectorPesos(); break;
     case 'rutina': {
       const r = S.rutinas[p[1]];
       if (!r || r.borrado) { location.replace('#/'); return; }
