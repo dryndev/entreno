@@ -1059,7 +1059,7 @@ function editorSeries(el, est, alCambiar = () => {}) {
     const ops = v != null && !tabla.includes(v) ? [...tabla, v].sort((a, b) => a - b) : tabla;
     return `<div class="stp">
       <button type="button" data-paso="kg" data-i="${i}" data-d="-1" aria-label="${etiqueta} serie ${i + 1}: peso anterior">−</button>
-      <select data-kg="${i}" class="${v == null ? 'vacio' : ''}" aria-label="${etiqueta} serie ${i + 1}"><option value="">${ph}</option>${ops.map(w => `<option value="${valorInput(w)}" ${v === w ? 'selected' : ''}>${valorInput(w)}</option>`).join('')}</select>
+      <select data-kg="${i}" class="${v == null ? 'vacio' : ''}" aria-label="${etiqueta} serie ${i + 1}"><option value="__otro">Otro peso…</option><option value="" ${v == null ? 'selected' : ''}>${ph}</option>${ops.map(w => `<option value="${valorInput(w)}" ${v === w ? 'selected' : ''}>${valorInput(w)}</option>`).join('')}</select>
       <button type="button" data-paso="kg" data-i="${i}" data-d="1" aria-label="${etiqueta} serie ${i + 1}: peso siguiente">+</button></div>`;
   };
   function pintar() {
@@ -1220,6 +1220,18 @@ function editorSeries(el, est, alCambiar = () => {}) {
 
   el.oninput = ev => {
     const t = ev.target;
+    // «Otro peso…» del desplegable: se cambia por una casilla para escribir un peso que no está en la tabla
+    if (t.tagName === 'SELECT' && t.value === '__otro') {
+      const i = +t.dataset.kg, inp = document.createElement('input');
+      inp.dataset.kg = i; inp.inputMode = 'decimal'; inp.placeholder = 'kg';
+      inp.value = valorInput(est.series[i].kg);
+      inp.setAttribute('aria-label', t.getAttribute('aria-label'));
+      t.replaceWith(inp); inp.focus(); inp.select();
+      inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } };
+      // Al salir vuelve el desplegable (con el peso escrito en la lista); con retraso para no comerse el toque en otro botón
+      inp.onblur = () => setTimeout(() => { if (inp.isConnected) pintar(); }, 250);
+      return;
+    }
     if (t.dataset.r) Object.assign(est.series[+t.dataset.r], { r: t.value, editada: true });
     if (t.dataset.kg) { Object.assign(est.series[+t.dataset.kg], { kg: t.value, editada: true }); if (t.tagName === 'SELECT') t.classList.toggle('vacio', t.value === ''); }
     coronas();
