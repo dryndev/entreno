@@ -1508,39 +1508,57 @@ function sugerencia(ejId, prev) {
   for (const x of ss) (grupos[clave(x)] ||= []).push(x);
   const trabajo = Object.values(grupos).sort((g, h) => h.length - g.length || (h[0].kg || 0) - (g[0].kg || 0))[0];
   const base = trabajo[0].kg || 0, c = !!trabajo[0].c;
+  // Las series con menos peso que el de trabajo son de calentamiento: se repiten igual que la última vez
+  const calent = x => !!x.c === c && (x.kg || 0) < base - 1e-9;
+  const efectivas = ss.filter(x => !calent(x));
   const sobradas = trabajo.every(x => x.rir != null && x.rir >= 3);
   const dentro = r => Math.min(a.max, Math.max(a.min, r));
+  const kgTxt = k => `${textoKg({ kg: k, c })} kg`;
   let tipo, kg = base, reps, motivo;
   if (trabajo.every(x => x.r >= a.max)) {
     tipo = 'subir'; kg = base + inc; reps = () => a.min;
-    motivo = `Llegaste a ${a.max} reps en ${trabajo.length > 1 ? 'todas las series' : 'la serie'} con ${textoKg({ kg: base, c })} kg.`;
+    motivo = `Hiciste ${a.max} reps o más en ${trabajo.length > 1 ? 'todas las series' : 'la serie'} con ${kgTxt(base)}, el tope de tu rango (${a.min}–${a.max}). Sube de peso y empieza de nuevo por ${a.min}.`;
   } else if (sobradas && trabajo.every(x => x.r >= a.min)) {
     tipo = 'subir'; kg = base + inc; reps = () => a.min;
-    motivo = 'Te sobraban 3 o más reps en la recámara.';
+    motivo = `Con ${kgTxt(base)} te sobraban 3 reps o más: es poco peso. Sube y empieza por ${a.min} (tu rango: ${a.min}–${a.max}).`;
   } else if (trabajo[0].r < a.min && (trabajo[0].rir ?? 0) === 0 && (c || base > 0)) {
     tipo = 'bajar'; kg = c ? base - inc : Math.max(0, base - inc); reps = () => a.min;
-    motivo = `Con ${textoKg({ kg: base, c })} kg no llegaste a ${a.min} reps.`;
+    motivo = `Con ${kgTxt(base)} no llegaste a ${a.min} reps yendo al fallo (tu rango: ${a.min}–${a.max}). Baja un poco.`;
   } else {
     tipo = 'mantener'; reps = x => dentro(clave(x) === clave(trabajo[0]) ? x.r + 1 : x.r);
-    motivo = `Mismo peso y una rep más por serie, hasta llegar a ${a.max}.`;
+    motivo = `Aún no llegas a ${a.max} reps con ${kgTxt(base)}. Mismo peso y una rep más por serie; cuando hagas ${a.max} en todas, toca subir.`;
   }
-  // Con tabla de pesos: el peso siguiente o el anterior de la tabla en vez de sumar o restar el incremento
+  // Con tabla de pesos: el peso siguiente o el anterior de la tabla. Si el de la última vez no está exacto
+  // en la tabla (60,6 frente a 60,63), cuenta como el más cercano, para no «subir» a casi el mismo peso.
   const tabla = pesosDe(ejId);
-  if (tabla && tipo === 'subir') kg = tabla.find(w => w > base + 1e-9) ?? base;
-  if (tabla && tipo === 'bajar') kg = [...tabla].reverse().find(w => w < base - 1e-9) ?? base;
-  if (kg === base && tipo !== 'mantener') { tipo = 'mantener'; reps = x => dentro(x.r + 1); motivo += ' Ya estás en el extremo de la tabla de pesos.'; }
+  if (tabla && tipo !== 'mantener') {
+    const cerca = tabla.reduce((m, w, i) => (Math.abs(w - base) < Math.abs(tabla[m] - base) ? i : m), 0);
+    const i = Math.abs(tabla[cerca] - base) <= Math.max(0.3, base * 0.01) ? cerca : null;
+    if (tipo === 'subir') kg = i != null ? tabla[i + 1] ?? base : tabla.find(w => w > base) ?? base;
+    else kg = i != null ? tabla[i - 1] ?? base : [...tabla].reverse().find(w => w < base) ?? base;
+  }
+  if (kg === base && tipo !== 'mantener') {
+    motivo += ` Pero ya estás en el ${tipo === 'bajar' ? 'peso más bajo' : 'peso más alto'} de la tabla: repite el peso con una rep más.`;
+    tipo = 'mantener'; reps = x => dentro(x.r + 1);
+  }
   kg = Math.round(kg * 100) / 100;
-  const series = ss.map(x => ({ r: reps(x), kg, c: trabajo[0].c }));
-  const rs = series.map(x => x.r);
-  const repsTxt = rs.every(r => r === rs[0]) ? `${rs.length} × ${fmtN(rs[0])}` : `${rs.map(fmtN).join(' · ')} reps`;
-  const titulo = { subir: 'Sube a', bajar: 'Baja a', mantener: 'Mantén' }[tipo];
-  return { tipo, series, motivo, texto: `${titulo} ${textoKg({ kg, c })} kg · ${repsTxt}` };
+  const series = ss.map(x => (calent(x) ? { r: x.r, kg: x.kg, c: x.c } : { r: reps(x), kg, c: trabajo[0].c }));
+  const rs = efectivas.map(reps);
+  const n = rs.length;
+  const repsTxt = rs.every(r => r === rs[0]) ? `${n} ${n > 1 ? 'series' : 'serie'} de ${fmtN(rs[0])}` : `series de ${rs.map(fmtN).join(', ')} reps`;
+  const titulo = { subir: 'Sube a', bajar: 'Baja a', mantener: 'Repite' }[tipo];
+  const nCal = ss.length - n;
+  return {
+    tipo, series, motivo,
+    texto: `${titulo} ${kgTxt(kg)}: ${repsTxt}`,
+    extra: nCal ? `Calentamiento (${nCal} ${nCal > 1 ? 'series' : 'serie'}): igual que la última vez.` : '',
+  };
 }
 const htmlSugerencia = (ejId, prev) => {
   const sug = sugerencia(ejId, prev);
   if (!sug) return prev && !ajustesDe(ejId).min ? `<a class="sug-config" href="#/ejercicio/${ejId}">Pon un rango de reps al ejercicio y te sugeriré cuándo subir peso</a>` : '';
-  return `<div class="sugerencia ${sug.tipo}"><div><b>${I.progreso} ${esc(sug.texto)}</b><small>${esc(sug.motivo)}</small></div>
-    <button class="btn peq" type="button" data-aplicar-sug="${ejId}">Aplicar</button></div>`;
+  return `<div class="sugerencia ${sug.tipo}"><div><b>${I.progreso} ${esc(sug.texto)}</b><small>${esc(sug.motivo)}${sug.extra ? `<span class="sug-extra">${esc(sug.extra)}</span>` : ''}</small></div>
+    <button class="btn peq" type="button" data-aplicar-sug="${ejId}">Rellenar</button></div>`;
 };
 /** Pone en las series sin hacer el peso y las reps sugeridos */
 function aplicarSugerencia(est, ejId, prev) {

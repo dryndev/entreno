@@ -561,3 +561,10 @@ button.cal-dia:active { background: var(--line); }
 .cal-mini .cal-dia.hoy .n { color: var(--accent); font-weight: 800; }
 .cal-mini .cal-dia .pts { gap: 1px; max-width: 13px; min-height: 3px; }
 .cal-mini .cal-dia .pts i { width: 3px; height: 3px; }
+
+/* v29: el kg necesita más sitio que las reps (con el desplegable de pesos no cabía «60,63») */
+.ser-cab, .ser-front { grid-template-columns: 30px minmax(0, .8fr) 8px minmax(0, 1.25fr) 42px 14px; }
+.stp button { flex-basis: 26px; }
+.stp select { font-size: 15px; letter-spacing: -.2px; padding-right: 9px; background-position: right 0 center; background-size: 8px 8px; }
+@media (max-width: 350px) { .stp button { flex-basis: 22px; } .stp select, .stp input { font-size: 14px; } }
+.sugerencia small .sug-extra { display: block; margin-top: 3px; font-size: inherit; }
