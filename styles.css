@@ -508,3 +508,18 @@ h3 small.como { font-size: 12px; font-weight: 600; color: var(--muted); }
 .fila-tablas { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
 .fila-tablas:first-child { border-top: 0; }
 .fila-tablas .chips { gap: 6px; }
+
+/* Plan semanal */
+.hoy-toca { border: 2px solid var(--accent); margin-bottom: 12px; }
+.hoy-toca .sub { margin: 0; font-size: 13px; color: var(--muted); }
+.hoy-toca h2 { margin: 4px 0 8px; font-size: 22px; }
+.hoy-toca ul { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 6px; }
+.hoy-toca li { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.enlace-plan { margin-bottom: 12px; color: inherit; text-decoration: none; }
+.enlace-plan > .ico { color: var(--accent); }
+.plan-dia { color: inherit; text-decoration: none; }
+.plan-dia .dia { width: 40px; font-weight: 700; font-size: 13px; color: var(--muted); text-transform: uppercase; }
+.plan-dia.hoy .dia, .plan-dia.hoy .tit { color: var(--accent); }
+.plan-dia .hecho { color: var(--accent); font-weight: 800; }
+.plan-sel { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 10px; }
+.plan-sel span { margin: 0; }

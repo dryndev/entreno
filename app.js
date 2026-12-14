@@ -208,7 +208,58 @@ const ordenCron = (a, b) => a.fecha.localeCompare(b.fecha) || a.creado.localeCom
 const entrenosDe = ejId => entrenos().filter(e => e.ejercicioId === ejId).sort(ordenCron);
 const enRango = (lista, desde, hasta) => lista.filter(e => e.fecha >= desde && e.fecha <= hasta);
 const pesos = () => vivos('pesos').sort((a, b) => a.fecha.localeCompare(b.fecha));
-const rutinas = () => vivos('rutinas').sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+const rutinas = () => vivos('rutinas').filter(r => r.id !== PLAN_ID).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+
+/* ---------- Plan semanal ----------
+ * Se guarda en la pestaña «rutinas» como una fila especial (id PLAN_ID) cuya lista «ejercicios»
+ * son 7 ids de rutina, de lunes a domingo ('' = descanso). Así se sincroniza sin tocar el script. */
+const PLAN_ID = 'plan-semanal';
+const DIAS_SEM = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+const idxDia = f => (deISO(f).getDay() + 6) % 7;
+function plan() {
+  const p = S.rutinas[PLAN_ID];
+  const l = p && !p.borrado && Array.isArray(p.ejercicios) ? p.ejercicios : [];
+  return DIAS_SEM.map((_, i) => { const r = S.rutinas[l[i]]; return r && !r.borrado ? r : null; });
+}
+const rutinaDelDia = f => plan()[idxDia(f)];
+
+/* Plan de partida (una sola vez): rutinas hechas con los ejercicios que ya había en la hoja.
+ * Solo se crea si están todos esos ejercicios y nunca ha existido un plan. */
+const PLAN_INICIAL = {
+  ej: {
+    press: '7320ac68-a982-49a9-97bd-49e897954589', cross: '6cca4ae5-c089-40f5-baa9-a3d97db9d717',
+    extPolea: '85ad1128-c05f-4553-8107-160435bcdb96', tricBaja: '0e26e827-4398-4bbf-9ab9-a3b46d50bbff',
+    pullPecho: '6f334e7a-f767-4ea6-a455-bea37d6105c4', pullBiceps: 'ba4bd4bf-5930-45ca-bbdd-2a9536805637',
+    remo: '1cfa4a49-d617-49cc-8b6e-a6479f9f2d86', apertura: '7ddb7ee5-d7de-4735-87c8-71fc29033a0c',
+    dominadas: '36451d1b-1b80-4e6c-9e6f-f1f4379c23da', bicMancuernas: '633632dd-455b-44cb-88d3-32123a903f60',
+    hombMaquina: '6c3f99b6-13d4-4530-a0f7-89540b59d26f', hombMancuernas: 'a56c1277-9dd2-40eb-a6bd-ec3af2cbc185',
+    sentadillas: 'f7a6e6a6-dcd6-4487-b321-4f03fda3dabf', zancadas: '53e1c0a7-b122-4df6-ae8f-8ccda30041a7',
+    unaPierna: '51d9cc5d-7878-4d88-97a1-6ce04ed2f92e', gemelos: '685b4742-e88b-431d-960c-d6da739329c3',
+    abdominales: '51965f2a-7d3a-4237-9c93-6d2df90deb3f',
+  },
+  // [id, nombre, ejercicios]. La de lunes es tu rutina «Día de Pecho+Tríceps» (se le añade un ejercicio).
+  rutinas: [
+    ['4347e0d8-a3c8-4d6c-863c-033bcd2081bb', 'Día de Pecho+Tríceps', ['press', 'cross', 'extPolea', 'tricBaja']],
+    ['rut-piernas', 'Piernas', ['sentadillas', 'zancadas', 'unaPierna', 'gemelos']],
+    ['rut-espalda-biceps', 'Espalda + Bíceps', ['pullPecho', 'remo', 'apertura', 'pullBiceps', 'bicMancuernas']],
+    ['rut-hombros-core', 'Hombros + Core', ['hombMaquina', 'hombMancuernas', 'abdominales']],
+    ['rut-torso', 'Torso completo', ['press', 'remo', 'cross', 'pullPecho', 'extPolea']],
+    ['rut-piernas-core', 'Piernas + Core', ['sentadillas', 'zancadas', 'gemelos', 'abdominales']],
+    ['rut-dominadas-brazos', 'Dominadas, bíceps y hombros', ['dominadas', 'bicMancuernas', 'hombMancuernas']],
+  ],
+};
+function sembrarPlan() {
+  if (S.rutinas[PLAN_ID] || leerLocal('planSembrado', false)) return false;
+  const P = PLAN_INICIAL;
+  if (!Object.values(P.ej).every(id => S.ejercicios[id] && !S.ejercicios[id].borrado)) return false;
+  for (const [id, nombre, ejs] of P.rutinas) {
+    const ya = S.rutinas[id];
+    marcar('rutinas', { id, nombre: ya && !ya.borrado ? ya.nombre : nombre, ejercicios: ejs.map(k => P.ej[k]), creado: ya?.creado || ahora(), borrado: false });
+  }
+  marcar('rutinas', { id: PLAN_ID, nombre: 'Plan semanal', ejercicios: P.rutinas.map(r => r[0]), creado: ahora(), borrado: false });
+  guardarLocal('planSembrado', true);
+  return true;
+}
 const pendiente = (tabla, id) => !!S.pendientes[`${tabla}:${id}`];
 
 /* ---------- Métricas y récords ---------- */
@@ -342,6 +393,7 @@ async function sincronizar() {
     }
     S.ultimaSync = ahora();
     if (sembrar()) { /* la siembra ya programa otra sincronización */ }
+    sembrarPlan();
     await guardarEstado();
     estadoSync = numPendientes() ? 'pendiente' : 'ok';
     ultimoError = '';
@@ -687,6 +739,56 @@ function mostrarResumen({ titulo, sub, regs, inicio }) {
 }
 
 /* ---------- Inicio ---------- */
+function tarjetaHoyToca(h, dias) {
+  const r = rutinaDelDia(h);
+  if (!r) return plan().some(Boolean) ? '' : `<a class="card fila enlace-plan" href="#/plan">${I.lista}<div class="cuerpo"><div class="tit">Planifica tu semana</div><div class="sub">Elige qué rutina toca cada día</div></div></a>`;
+  const ejs = r.ejercicios.filter(id => S.ejercicios[id] && !S.ejercicios[id].borrado);
+  return `<section class="card pad hoy-toca">
+    <p class="sub">Hoy, ${DIAS_SEM[idxDia(h)].toLowerCase()}, toca${dias.has(h) ? ' · <b>ya has entrenado</b>' : ''}</p>
+    <h2>${esc(r.nombre)}</h2>
+    <ul>${ejs.map(id => `<li style="--cat:${colorEj(id)}"><i class="punto"></i>${esc(ejercicio(id).nombre)}</li>`).join('')}</ul>
+    <a class="btn primario grande ancho" href="#/rutina/${r.id}">Empezar «${esc(r.nombre)}»</a></section>`;
+}
+function bloquePlan(h, lunes, dias) {
+  const pl = plan();
+  if (!pl.some(Boolean)) return '';
+  return `<h2 class="sec">Plan de la semana <a href="#/plan">Cambiar</a></h2>
+    <div class="card">${pl.map((r, i) => {
+      const f = masDias(lunes, i);
+      return `<${r ? `a href="#/rutina/${r.id}"` : 'div'} class="fila plan-dia ${f === h ? 'hoy' : ''}">
+        <span class="dia">${DIAS_SEM[i].slice(0, 3)}</span>
+        <div class="cuerpo"><div class="tit">${r ? esc(r.nombre) : 'Descanso'}</div></div>
+        ${dias.has(f) ? `<span class="hecho" aria-label="Entrenado">✓</span>` : ''}</${r ? 'a' : 'div'}>`;
+    }).join('')}</div>`;
+}
+
+/* Elegir qué rutina toca cada día */
+function vistaPlan() {
+  const pl = plan(), rs = rutinas();
+  const html = `
+    ${cabecera('Plan semanal', { atras: '#/' })}
+    <main class="wrap"><form id="f" novalidate>
+      <p class="nota">Elige qué rutina toca cada día. En Inicio verás la de hoy lista para empezar.</p>
+      <div class="card pad">${DIAS_SEM.map((d, i) => `<label class="campo plan-sel"><span>${d}</span>
+        <select name="d${i}"><option value="">Descanso</option>${rs.map(r => `<option value="${r.id}" ${pl[i]?.id === r.id ? 'selected' : ''}>${esc(r.nombre)}</option>`).join('')}</select></label>`).join('')}</div>
+      <button class="btn primario ancho" type="submit">Guardar plan</button>
+      <a class="btn ancho" href="#/ejercicios">Crear o editar rutinas</a>
+    </form></main>`;
+  return {
+    html, formulario: true,
+    bind() {
+      const f = $('#f');
+      f.onsubmit = ev => {
+        ev.preventDefault();
+        const ya = S.rutinas[PLAN_ID];
+        marcar('rutinas', { id: PLAN_ID, nombre: 'Plan semanal', ejercicios: DIAS_SEM.map((_, i) => f['d' + i].value), creado: ya?.creado || ahora(), borrado: false });
+        toast('Plan guardado');
+        location.replace('#/');
+      };
+    },
+  };
+}
+
 function vistaInicio() {
   const h = hoyISO(), lunes = lunesDe(h);
   const semana = enRango(entrenos(), lunes, masDias(lunes, 6));
@@ -706,7 +808,8 @@ function vistaInicio() {
         ${!categorias().length ? `<br><button class="btn peq" type="button" id="sembrar" style="margin-top:10px">Crear ejercicios de ejemplo</button>` : ''}</div>`
         : estadoSync === 'error' ? `<div class="aviso"><b>No se puede conectar con la hoja.</b> No pasa nada: todo se guarda en este móvil y se subirá cuando vuelva a funcionar. <a href="#/ajustes">Ver ajustes</a></div>` : ''}
       ${sesionAbierta ? `<a class="aviso" style="display:block;border-style:solid;border-color:var(--accent)" href="#/rutina/${sesionAbierta.id}"><b>Tienes «${esc(sesionAbierta.nombre)}» a medias.</b> <span style="color:var(--accent);font-weight:600">Continuar →</span></a>` : ''}
-      <a class="btn primario grande ancho" href="#/registrar">${I.mas} Registrar entreno</a>
+      ${tarjetaHoyToca(h, dias)}
+      <a class="btn ${rutinaDelDia(h) ? '' : 'primario'} grande ancho" href="#/registrar">${I.mas} Registrar entreno</a>
       ${rutinas().length ? `<h2 class="sec">Empezar rutina <a href="#/ejercicios">Editar</a></h2>
         <div class="chips">${rutinas().map(r => `<a class="chip" href="#/rutina/${r.id}">${I.lista}${esc(r.nombre)}</a>`).join('')}</div>`
         : `<p class="nota" style="margin-top:10px;text-align:center">¿Siempre haces lo mismo? <a href="#/rutina-editar/nueva" style="color:var(--accent);font-weight:600">Crea una rutina</a></p>`}
@@ -715,6 +818,7 @@ function vistaInicio() {
         const f = masDias(lunes, i);
         return `<div><div class="d">${d}</div><div class="b ${dias.has(f) ? 'si' : ''} ${f === h ? 'hoy' : ''}">${deISO(f).getDate()}</div></div>`;
       }).join('')}</div>
+      ${bloquePlan(h, lunes, dias)}
       <div class="tiles" style="margin-top:10px">
         ${tile('Días', dias.size)}
         ${tile('Series', met.reduce((a, m) => a + m.series, 0))}
@@ -2545,6 +2649,7 @@ function vistaEjercicios() {
     ${cabecera('Ejercicios')}
     <main class="wrap">
       <h2 class="sec" style="margin-top:6px">Rutinas <a href="#/rutina-editar/nueva">+ Nueva rutina</a></h2>
+      <a class="card fila enlace-plan" href="#/plan">${I.lista}<div class="cuerpo"><div class="tit">Plan semanal</div><div class="sub">${plan().map((r, i) => `${DIAS_SEM[i].slice(0, 1)}: ${r ? esc(r.nombre) : 'descanso'}`).join(' · ')}</div></div></a>
       <div class="card">${rutinas().length ? rutinas().map(r => `<div class="fila">
         <a class="cuerpo" href="#/rutina-editar/${r.id}"><div class="tit">${esc(r.nombre)}</div>
           <div class="sub">${esc(r.ejercicios.filter(id => S.ejercicios[id] && !S.ejercicios[id].borrado).map(id => ejercicio(id).nombre).join(' · '))}</div></a>
@@ -2938,10 +3043,11 @@ function render() {
     case 'pesos-maquina': v = vistaSelectorPesos(); break;
     case 'rutina': {
       const r = S.rutinas[p[1]];
-      if (!r || r.borrado) { location.replace('#/'); return; }
+      if (!r || r.borrado || r.id === PLAN_ID) { location.replace('#/'); return; }
       v = vistaSesion(r); break;
     }
-    case 'rutina-editar': v = vistaFormRutina(p[1] === 'nueva' ? null : S.rutinas[p[1]]); break;
+    case 'rutina-editar': if (p[1] === PLAN_ID) { location.replace('#/plan'); return; } v = vistaFormRutina(p[1] === 'nueva' ? null : S.rutinas[p[1]]); break;
+    case 'plan': v = vistaPlan(); break;
     default: location.replace('#/'); return;
   }
   vistaActual = v;
