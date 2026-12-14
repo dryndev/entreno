@@ -614,3 +614,12 @@ button.cal-dia:active { background: var(--line); }
 .hecho-hoy { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; font-size: 13px; font-weight: 600; color: var(--ok, #3fb950); }
 .hecho-hoy .ico { width: 16px; height: 16px; }
 .hoy-toca li .ok { color: var(--ok, #3fb950); font-weight: 800; margin-left: 4px; }
+
+/* v36: vista de un día */
+a.dia { display: flex; justify-content: space-between; align-items: baseline; text-decoration: none; }
+a.dia span { font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--accent); }
+.fila-dia { display: flex; align-items: center; }
+.fila-dia + .fila-dia { border-top: 1px solid var(--line); }
+.fila-dia .fila { flex: 1; min-width: 0; }
+.fila-dia .quitar { flex: none; margin-right: 4px; color: var(--muted); }
+.dia-lista { margin-top: 10px; }

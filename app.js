@@ -771,7 +771,7 @@ function filaEntreno(e, { conFecha = false } = {}) {
 function listaPorDia(lista) {
   const porDia = {};
   for (const e of lista) (porDia[e.fecha] ||= []).push(e);
-  return Object.keys(porDia).sort().reverse().map(f => `<div class="dia" data-fecha="${f}">${etiquetaDia(f)}</div>
+  return Object.keys(porDia).sort().reverse().map(f => `<a class="dia" data-fecha="${f}" href="#/dia/${f}">${etiquetaDia(f)}<span>Ver día ›</span></a>
     <div class="card">${porDia[f].sort((a, b) => a.creado.localeCompare(b.creado)).map(e => filaEntreno(e)).join('')}</div>`).join('');
 }
 
@@ -1749,7 +1749,7 @@ function aplicarMejora(est, ejId, prev, id) {
 /* ---------- Registrar / editar entreno ---------- */
 let registroFecha = null, registroCat = '';
 
-function vistaRegistrar(e) {
+function vistaRegistrar(e, fechaFija = null) {
   const cats = categorias();
   const borrador = !e ? leerLocal('borrador', null) : null;
   let ejSel = e?.ejercicioId || borrador?.ejSel || '';
@@ -1767,13 +1767,13 @@ function vistaRegistrar(e) {
   let tocado = !!e || !!borrador;
   const rutinasHtml = !e && rutinas().length ? `<div class="campo"><span>O empieza una rutina</span><div class="chips">${rutinas().map(r => `<a class="chip" href="#/rutina/${r.id}">${I.lista}${esc(r.nombre)}</a>`).join('')}</div></div>` : '';
   const html = `
-    ${cabecera(e ? 'Editar entreno' : 'Registrar', { atras: e ? '#/historial' : '#/' })}
+    ${cabecera(e ? 'Editar entreno' : fechaFija ? 'Añadir al día' : 'Registrar', { atras: e ? `#/dia/${e.fecha}` : fechaFija ? `#/dia/${fechaFija}` : '#/' })}
     <main class="wrap">
       <form id="f" novalidate>
         ${borrador ? `<div class="aviso" style="margin:0">Recuperado lo que estabas apuntando. <a href="#" id="descartar">Empezar de cero</a></div>` : ''}
         ${rutinasHtml}
         <label class="campo"><span>Fecha</span>
-          <input type="date" name="fecha" value="${e?.fecha || borrador?.fecha || registroFecha || hoyISO()}" required></label>
+          <input type="date" name="fecha" value="${e?.fecha || fechaFija || borrador?.fecha || registroFecha || hoyISO()}" required></label>
         <fieldset><legend>Categoría</legend>
           <div class="chips desliza" id="cats"></div>
           <span class="subtit" id="tit-ejs">Ejercicio</span>
@@ -1880,7 +1880,7 @@ function vistaRegistrar(e) {
         if (!confirm(`¿Borrar este entreno de ${nomEj(ejercicio(e.ejercicioId))}?`)) return;
         marcar('entrenos', { ...e, borrado: true });
         toast('Entreno borrado');
-        location.replace('#/historial');
+        location.replace(`#/dia/${e.fecha}`);
       };
       f.onsubmit = ev => {
         ev.preventDefault();
@@ -1902,10 +1902,10 @@ function vistaRegistrar(e) {
         registroFecha = fecha; registroCat = catFiltro;
         if (accion === 'otro') { toast('Guardado'); render(); if (prs) celebrar([{ nombre: nomEj(ejercicio(ejSel)), prs }]); return; }
         toast(e ? 'Entreno actualizado' : 'Entreno guardado');
-        location.replace(e ? '#/historial' : '#/');
+        location.replace(e || fechaFija ? `#/dia/${fecha}` : '#/');
         // Al terminar: si ese día hay varios ejercicios, resumen del día; si no, solo los récords
         const delDia = entrenos().filter(x => x.fecha === fecha);
-        if (!e && delDia.length > 1) mostrarResumen({ titulo: 'Entreno terminado', sub: etiquetaDia(fecha), regs: delDia });
+        if (!e && !fechaFija && delDia.length > 1) mostrarResumen({ titulo: 'Entreno terminado', sub: etiquetaDia(fecha), regs: delDia });
         else if (prs) celebrar([{ nombre: nomEj(ejercicio(ejSel)), prs }]);
       };
       pintarCats(); pintarUltima(); pintarEditor();
@@ -2195,13 +2195,53 @@ function vistaHistorial() {
       $$('[data-mover]').forEach(b => b.onclick = () => { H.ref = p.mover(+b.dataset.mover); render(); });
       $$('[data-cat]').forEach(b => b.onclick = () => { H.cat = b.dataset.cat; render(); });
       $$('[data-mes]').forEach(b => b.onclick = () => { H.tipo = 'mes'; H.ref = b.dataset.mes; render(); });
-      // En el mes, tocar un día abre su semana; en la semana, lleva a lo que hiciste ese día
+      // Tocar un día abre todo lo que hiciste ese día (los futuros solo dicen qué toca)
       $$('[data-dia]').forEach(b => b.onclick = () => {
         const f = b.dataset.dia;
-        if (H.tipo === 'mes') { H.tipo = 'semana'; H.ref = f; render(); return; }
-        const d = $(`[data-fecha="${f}"]`);
-        if (d) d.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        else toast(f >= hoyISO() ? (rutinaDelDia(f) ? `Toca: ${rutinaDelDia(f).nombre}` : 'Descanso') : 'Ese día no entrenaste');
+        if (f > hoyISO()) { toast(rutinaDelDia(f) ? `Toca: ${rutinaDelDia(f).nombre}` : 'Descanso'); return; }
+        location.hash = `#/dia/${f}`;
+      });
+    },
+  };
+}
+
+/* ---------- Un día del historial: todo lo que hiciste, y añadir o quitar ---------- */
+function vistaDia(f) {
+  const hoy = hoyISO();
+  const lista = entrenos().filter(e => e.fecha === f).sort((a, b) => a.creado.localeCompare(b.creado));
+  const met = lista.map(metricas);
+  const nPR = lista.filter(e => records().prs[e.id]).length;
+  const vol = met.reduce((a, m) => a + m.vol, 0);
+  const html = `
+    ${cabecera('Día', { atras: '#/historial' })}
+    <main class="wrap">
+      <div class="periodo">
+        <a class="icon-btn" href="#/dia/${masDias(f, -1)}" aria-label="Día anterior">${I.izq}</a>
+        <b>${esc(etiquetaDia(f))}</b>
+        ${f < hoy ? `<a class="icon-btn" href="#/dia/${masDias(f, 1)}" aria-label="Día siguiente">${I.der}</a>` : '<span></span>'}
+      </div>
+      ${lista.length ? `<div class="tiles">
+        ${tile('Ejercicios', lista.length)}
+        ${tile('Series', met.reduce((a, m) => a + m.series, 0))}
+        ${vol ? tile('Volumen', fmtVol(vol)) : tile('Reps', met.reduce((a, m) => a + m.reps, 0))}
+        ${nPR ? tile('Récords', nPR) : ''}
+      </div>
+      <div class="card dia-lista">${lista.map(e => `<div class="fila-dia">${filaEntreno(e)}
+        <button class="icon-btn quitar" type="button" data-quitar="${e.id}" aria-label="Quitar ${esc(nomEj(ejercicio(e.ejercicioId)))} de este día">${I.papelera}</button></div>`).join('')}</div>
+      <p class="nota">Toca un ejercicio para ver o cambiar sus series; la papelera lo quita de este día.</p>`
+      : `<div class="vacio">${f > hoy ? 'Este día aún no ha llegado.' : 'No hay nada apuntado este día.'}</div>`}
+      ${f <= hoy ? `<a class="btn primario grande ancho" href="#/registrar/${f}">${I.mas} Añadir ejercicio a este día</a>` : ''}
+    </main>
+    ${nav('historial')}`;
+  return {
+    html,
+    bind() {
+      $$('[data-quitar]').forEach(b => b.onclick = () => {
+        const e = S.entrenos[b.dataset.quitar];
+        if (!e || !confirm(`¿Quitar ${nomEj(ejercicio(e.ejercicioId))} (${resumenSeries(e)}) de este día?`)) return;
+        marcar('entrenos', { ...e, borrado: true });
+        toast('Quitado de este día');
+        render();
       });
     },
   };
@@ -3347,7 +3387,10 @@ function render() {
   let v;
   switch (p[0]) {
     case undefined: v = vistaInicio(); break;
-    case 'registrar': v = vistaRegistrar(null); break;
+    case 'registrar': v = vistaRegistrar(null, /^\d{4}-\d{2}-\d{2}$/.test(p[1] || '') ? p[1] : null); break;
+    case 'dia':
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(p[1] || '')) { location.replace('#/historial'); return; }
+      v = vistaDia(p[1]); break;
     case 'entreno': {
       const e = S.entrenos[p[1]];
       if (!e || e.borrado) { location.replace('#/historial'); return; }
