@@ -3416,7 +3416,9 @@ function vistaFormEjercicio(x) {
     <main class="wrap"><form id="f" novalidate>
       ${camposEjercicio(x)}
       <button class="btn primario ancho" type="submit" ${cats.length ? '' : 'disabled'}>${x ? 'Guardar' : 'Crear ejercicio'}</button>
-      ${x ? '<button class="btn peligro ancho" type="button" id="borrar">Borrar ejercicio</button>' : ''}
+      ${x ? `<button class="btn ancho" type="button" id="duplicar">${I.mas} Hacer una copia (para una variante)</button>
+      <p class="nota">La copia empieza con los mismos ajustes, descanso y tablas de pesos, pero sin registros: sus récords y sugerencias van aparte.</p>
+      <button class="btn peligro ancho" type="button" id="borrar">Borrar ejercicio</button>` : ''}
     </form></main>`;
   return {
     html,
@@ -3427,6 +3429,20 @@ function vistaFormEjercicio(x) {
         toast(x ? 'Ejercicio guardado' : 'Ejercicio creado');
         location.replace('#/ejercicios');
       });
+      // Copia para una variante: mismos ajustes, descanso y tablas; sin registros
+      if (x) $('#duplicar').onclick = () => {
+        const nombres = new Set(vivos('ejercicios').map(e => e.nombre.toLowerCase()));
+        let nombre = `${x.nombre} (copia)`;
+        for (let n = 2; nombres.has(nombre.toLowerCase()); n++) nombre = `${x.nombre} (copia ${n})`;
+        const nuevo = { id: uid(), nombre, categoriaId: x.categoriaId, descanso: x.descanso || 0, corporal: x.corporal || 0,
+          ajustes: { ...ajustesDe(x.id) }, creado: ahora(), borrado: false };
+        marcar('ejercicios', nuevo);
+        const ts = tablasDeEj(x.id);
+        if (ts.length) asignarTablas(nuevo.id, ts);
+        toast('Copia creada: cámbiale el nombre');
+        location.hash = `#/ejercicio/${nuevo.id}`;
+        setTimeout(() => { const i = $('#f')?.nombre; if (i) { i.focus(); i.select(); } }, 50);
+      };
       if (x) $('#borrar').onclick = () => {
         const n = entrenosDe(x.id).length;
         if (!confirm(n ? `«${nomEj(x)}» tiene ${n} registros, que dejarán de verse. ¿Borrar?` : `¿Borrar «${nomEj(x)}»?`)) return;
