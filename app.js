@@ -186,14 +186,8 @@ const ejercicios = catId => vivos('ejercicios').filter(e => catId === undefined 
 const ejercicio = id => S.ejercicios[id] || { id, nombre: '(ejercicio borrado)', categoriaId: '' };
 /** Para mostrar: el grupo muscular delante («Hombros - Mancuernas»). El ejercicio se sigue llamando solo «Mancuernas». */
 const nomEj = x => (x.categoriaId && S.categorias[x.categoriaId] && !S.categorias[x.categoriaId].borrado ? `${S.categorias[x.categoriaId].nombre} - ${nomCorto(x)}` : nomCorto(x));
-/* Variantes (agarre alto, agarre bajo…): cada una es un ejercicio aparte (sus récords, sugerencias y tablas),
- * con ajustes.base = id del ejercicio principal y ajustes.variante = su nombre. Todas comparten nombre y grupo. */
-const varianteDe = x => (x.ajustes && typeof x.ajustes === 'object' && !Array.isArray(x.ajustes) && x.ajustes.variante) || '';
-/** Nombre sin el grupo: «Press de pecho · Agarre bajo» */
-const nomCorto = x => x.nombre + (varianteDe(x) ? ` · ${varianteDe(x)}` : '');
-const raizDe = x => { const b = x.ajustes?.base; return b && S.ejercicios[b] && !S.ejercicios[b].borrado ? S.ejercicios[b] : x; };
-/** El ejercicio principal y todas sus variantes */
-const familiaDe = x => { const r = raizDe(x); return vivos('ejercicios').filter(e => e.id === r.id || e.ajustes?.base === r.id); };
+/** El nombre del ejercicio (sin el grupo delante). Las variantes se escriben en el propio nombre. */
+const nomCorto = x => x.nombre;
 const colorCat = c => (c && c.color ? `var(--c${c.color})` : 'var(--muted)');
 const colorEj = id => colorCat(categoria(ejercicio(id).categoriaId));
 /** Segundos de descanso de un ejercicio: el suyo, si no el de su categoría, si no el general */
@@ -284,6 +278,17 @@ function unificarPoleas() {
   const b = leerLocal('borrador', null);
   if (b && b.ejercicioId === POLEA_SE_VA) guardarLocal('borrador', { ...b, ejercicioId: POLEA_QUEDA });
   return true;
+}
+/** v43: sin variantes. Las que había pasan al nombre («Press Máquina · Agarre bajo») y cada una queda como ejercicio normal. */
+function quitarVariantes() {
+  for (const x of vivos('ejercicios')) {
+    const a = x.ajustes && typeof x.ajustes === 'object' && !Array.isArray(x.ajustes) ? x.ajustes : null;
+    if (!a || (a.variante === undefined && a.base === undefined)) continue;
+    const { variante, base, ...resto } = a;
+    const v = String(variante || '').trim();
+    const nombre = v && !x.nombre.toLowerCase().includes(v.toLowerCase()) ? `${x.nombre} · ${v}` : x.nombre;
+    marcar('ejercicios', { ...x, nombre, ajustes: resto });
+  }
 }
 function sembrarPlan() {
   if (S.rutinas[PLAN_ID] || leerLocal('planSembrado', false)) return false;
@@ -480,6 +485,7 @@ async function sincronizar() {
     if (sembrar()) { /* la siembra ya programa otra sincronización */ }
     sembrarPlan();
     unificarPoleas();
+    quitarVariantes();
     await guardarEstado();
     estadoSync = numPendientes() ? 'pendiente' : 'ok';
     ultimoError = '';
@@ -3325,15 +3331,9 @@ function vistaFormCategoria(c) {
 }
 
 /* Campos del ejercicio: los usa la página «Editar ejercicio» y la hoja que se abre mientras entrenas */
-function camposEjercicio(x, { variantes = false } = {}) {
+function camposEjercicio(x) {
   const cats = categorias();
   const aj = x ? ajustesDe(x.id) : {};
-  const otras = x ? familiaDe(x).filter(e => e.id !== x.id) : [];
-  const bloqueVariantes = !variantes || !x ? '' : `<fieldset class="variantes"><legend>Variantes (agarres, posiciones…)</legend>
-        <label class="campo"><span>Esta variante se llama</span><input name="variante" maxlength="30" value="${esc(aj.variante || '')}" placeholder="${otras.length ? 'p. ej. Agarre alto' : 'Vacío si no tiene variantes'}"></label>
-        ${otras.length ? `<div class="chips">${otras.map(e => `<a class="chip" href="#/ejercicio/${e.id}">${esc(varianteDe(e) || 'Sin nombre de variante')}</a>`).join('')}</div>` : ''}
-        <div class="nueva-var"><input data-nueva-var maxlength="30" placeholder="Nueva variante, p. ej. Agarre bajo"><button class="btn peq" type="button" data-crear-var>Añadir</button></div>
-        <p class="nota">Cada variante va aparte: sus récords, sugerencias y última vez son solo suyos. Salen juntas con el nombre del ejercicio, p. ej. «${esc(categoria(x.categoriaId).nombre)} - ${esc(x.nombre)} · Agarre bajo». El nombre y el grupo se cambian a la vez en todas.</p></fieldset>`;
   return `
       <label class="campo"><span>Nombre</span><input name="nombre" maxlength="60" value="${esc(x?.nombre || '')}" placeholder="Press de pecho"></label>
       <label class="campo"><span>Categoría</span><select name="cat">${cats.map(c => `<option value="${c.id}" ${x?.categoriaId === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select></label>
@@ -3359,8 +3359,7 @@ function camposEjercicio(x, { variantes = false } = {}) {
         <div class="rango"><label>Reps de <input name="min" inputmode="numeric" value="${aj.min || ''}" placeholder="8"></label>
           <label>a <input name="max" inputmode="numeric" value="${aj.max || ''}" placeholder="12"></label>
           <label>subir de <input name="inc" inputmode="decimal" value="${aInputNum(aj.inc)}" placeholder="2,5"> kg</label></div>
-        <p class="nota">Cuando llegues al máximo de reps en todas las series (o te sobren 3 o más en la recámara), te sugerirá subir de peso. Si lo dejas vacío, usa uno automático: 8–12 con peso, 12–20 sin peso, 15–25 en core y gemelos.</p></fieldset>
-      ${bloqueVariantes}
+        <p class="nota">Si lo dejas vacío: con peso, las sugerencias siguen tu esquema 12-10-8-6 al fallo o dejando 1–2; sin peso, 12–20 reps; core y gemelos, 15–25. Con un rango aquí, te sugerirá subir de peso al llegar al máximo en todas las series.</p></fieldset>
       <p class="err" data-err hidden></p>`;
 }
 /** Conecta los campos dentro del formulario f. Al guardar llama alGuardar(ejercicio guardado). */
@@ -3388,25 +3387,6 @@ function bindCamposEjercicio(f, x, alGuardar) {
   const selT = $('[data-sel-tablas]', f);
   if (selT) selT.onclick = ev => { const b = ev.target.closest('[data-t]'); if (b) b.setAttribute('aria-pressed', b.classList.toggle('on')); };
   if (f.cat) { f.cat.onchange = explicar; explicar(); }
-  // Nueva variante: un ejercicio más de la familia, con los mismos ajustes, descanso y tablas
-  const crearVar = $('[data-crear-var]', f);
-  if (crearVar) crearVar.onclick = () => {
-    const inp = $('[data-nueva-var]', f), nombre = inp.value.trim();
-    if (!nombre) { inp.focus(); return toast('Escribe el nombre de la variante'); }
-    const fam = familiaDe(x);
-    if (fam.some(e => varianteDe(e).toLowerCase() === nombre.toLowerCase()) || (f.variante.value.trim().toLowerCase() === nombre.toLowerCase())) return toast('Ya hay una variante con ese nombre');
-    // La de ahora guarda ya el nombre de variante que tenga escrito
-    const mia = f.variante.value.trim();
-    if (mia !== (aj.variante || '')) marcar('ejercicios', { ...x, ajustes: { ...ajustesDe(x.id), variante: mia || undefined } });
-    const raiz = raizDe(x), { variante, base, ...resto } = ajustesDe(x.id);
-    const nueva = { id: uid(), nombre: raiz.nombre, categoriaId: raiz.categoriaId, descanso: x.descanso || 0, corporal: x.corporal || 0,
-      ajustes: { ...resto, base: raiz.id, variante: nombre }, creado: ahora(), borrado: false };
-    marcar('ejercicios', nueva);
-    const ts = tablasDeEj(x.id);
-    if (ts.length) asignarTablas(nueva.id, ts);
-    toast(`Variante «${nombre}» creada`);
-    render();
-  };
   f.onsubmit = ev => {
     ev.preventDefault();
     const err = $('[data-err]', f);
@@ -3418,13 +3398,11 @@ function bindCamposEjercicio(f, x, alGuardar) {
     if (Number.isNaN(min) || Number.isNaN(max)) return fallo('El rango de reps tiene que ser de números enteros (p. ej. 8 a 12).');
     if (!!min !== !!max || (min && max < min)) return fallo('Pon las dos reps del rango, la segunda igual o mayor (p. ej. 8 a 12).');
     if (inc == null || inc < 0) return fallo('Revisa cuánto subir de peso (p. ej. 2,5).');
-    const ajustes = { ...aj, rir, min: undefined, max: undefined, inc: undefined, ...(min ? { min, max } : {}), ...(inc ? { inc } : {}) };
-    if (f.variante) ajustes.variante = f.variante.value.trim() || undefined;
+    const { variante: _v, base: _b, ...ajLimpio } = aj;
+    const ajustes = { ...ajLimpio, rir, min: undefined, max: undefined, inc: undefined, ...(min ? { min, max } : {}), ...(inc ? { inc } : {}) };
     for (const k of Object.keys(ajustes)) if (ajustes[k] === undefined) delete ajustes[k];
     const obj = { ...(x || {}), id: x?.id || uid(), nombre, categoriaId: f.cat.value, descanso, corporal: f.corporal.checked ? 1 : 0, ajustes, creado: x?.creado || ahora(), borrado: false };
     marcar('ejercicios', obj);
-    // Las demás variantes se llaman igual y van en el mismo grupo
-    if (x) for (const e of familiaDe(obj)) if (e.id !== obj.id && (e.nombre !== nombre || e.categoriaId !== obj.categoriaId)) marcar('ejercicios', { ...e, nombre, categoriaId: obj.categoriaId });
     const selT = $('[data-sel-tablas]', f);
     if (selT) asignarTablas(obj.id, $$('.chip.on', selT).map(c => c.dataset.t));
     alGuardar(obj);
@@ -3436,7 +3414,7 @@ function vistaFormEjercicio(x) {
   const html = `
     ${cabecera(x ? 'Editar ejercicio' : 'Nuevo ejercicio', { atras: '#/ejercicios' })}
     <main class="wrap"><form id="f" novalidate>
-      ${camposEjercicio(x, { variantes: true })}
+      ${camposEjercicio(x)}
       <button class="btn primario ancho" type="submit" ${cats.length ? '' : 'disabled'}>${x ? 'Guardar' : 'Crear ejercicio'}</button>
       ${x ? '<button class="btn peligro ancho" type="button" id="borrar">Borrar ejercicio</button>' : ''}
     </form></main>`;
