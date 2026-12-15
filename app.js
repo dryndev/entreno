@@ -912,6 +912,82 @@ function bindCal(st, p, alCambiar = render) {
 // De dónde vienes al abrir un día (para que «atrás» y la barra de abajo vuelvan ahí)
 let volverDia = '#/', hashAnterior = '';
 
+/* ---------- Tu progreso: este periodo frente al anterior ----------
+ * Ventanas móviles: los últimos N días frente a los N anteriores. Tres cosas: récords, volumen total y 1RM. */
+const PERIODOS_PROG = [['sem', 7, 'Semana'], ['mes', 30, 'Mes'], ['m2', 60, '2 meses'], ['m3', 91, '3 meses'], ['m6', 182, '6 meses'], ['ano', 365, 'Año']];
+function datosProgreso(dias) {
+  const h = hoyISO(), desde = masDias(h, -dias + 1), antesH = masDias(desde, -1), antesD = masDias(desde, -dias);
+  const todos = entrenos(), ahora = enRango(todos, desde, h), antes = enRango(todos, antesD, antesH);
+  // Récords: uno por ejercicio y tipo (o por grupo y tipo), con lo que subió en el periodo: de «antes» al mejor valor
+  const prsDe = l => {
+    const m = {};
+    for (const e of l.slice().sort(ordenCron)) for (const pr of records().prs[e.id] || []) {
+      const grupo = pr.k === 'volDia' || pr.k === 'volSemana';
+      const clave = `${grupo ? ejercicio(e.ejercicioId).categoriaId : e.ejercicioId}/${pr.k}`;
+      const x = m[clave];
+      if (!x) m[clave] = { ...pr, e, grupo };
+      else {
+        if (pr.valor > x.valor) { x.valor = pr.valor; x.e = e; }
+        if (RANGO_MEDALLA[pr.medalla] > RANGO_MEDALLA[x.medalla]) x.medalla = pr.medalla;
+      }
+    }
+    return Object.values(m);
+  };
+  const prA = prsDe(ahora), prB = prsDe(antes);
+  const porMed = l => Object.fromEntries(Object.keys(MEDALLAS).map(m => [m, l.filter(x => x.medalla === m).length]));
+  // Volumen, total y por grupo
+  const vol = l => l.reduce((a, e) => a + metricas(e).vol, 0);
+  const grupos = categorias().map(c => {
+    const de = l => vol(l.filter(e => ejercicio(e.ejercicioId).categoriaId === c.id));
+    return { c, a: de(ahora), b: de(antes) };
+  }).filter(g => g.a || g.b);
+  // 1RM por ejercicio: el mejor del periodo frente al mejor del anterior (o, si no lo hiciste, el último de antes)
+  const mejorRM = l => l.reduce((m, e) => Math.max(m, metricas(e).rm), 0);
+  const ids = [...new Set(ahora.map(e => e.ejercicioId))];
+  const rms = ids.map(id => {
+    const a = mejorRM(ahora.filter(e => e.ejercicioId === id));
+    let b = mejorRM(antes.filter(e => e.ejercicioId === id));
+    if (!b) { const u = entrenosDe(id).filter(e => e.fecha < desde).at(-1); b = u ? metricas(u).rm : 0; }
+    return { id, a, b, pct: a && b ? (a - b) / b * 100 : null };
+  }).filter(x => x.pct != null).sort((x, y) => y.pct - x.pct);
+  const media = rms.length ? rms.reduce((t, x) => t + x.pct, 0) / rms.length : null;
+  return { desde, ahora, antes, prA, prB, medA: porMed(prA), volA: vol(ahora), volB: vol(antes), grupos, rms, media };
+}
+const pctTxt = (a, b) => {
+  if (!b) return a ? '<span class="sube">nuevo</span>' : '<span>—</span>';
+  const p = Math.round((a - b) / b * 100);
+  return `<span class="${p > 0 ? 'sube' : p < 0 ? 'baja' : ''}">${p > 0 ? '▲ +' : p < 0 ? '▼ −' : '= '}${Math.abs(p)} %</span>`;
+};
+function bloqueProgreso() {
+  const per = leerLocal('progPer', 'mes'), P = PERIODOS_PROG.find(x => x[0] === per) || PERIODOS_PROG[1], dias = P[1];
+  const D = datosProgreso(dias);
+  if (!D.ahora.length && !D.antes.length) return '';
+  const nA = D.prA.length, nB = D.prB.length, dif = nA - nB;
+  const medTxt = Object.entries(D.medA).filter(([, n]) => n).map(([m, n]) => `${MEDALLAS[m].e}${n}`).join(' ') || 'ninguno';
+  const sig = x => (x > 0 ? '+' : x < 0 ? '−' : '±') + fmtN(Math.abs(Math.round(x * 10) / 10));
+  return `<section class="card pad progreso-ini">
+    <div class="prog-cab"><h2>Tu progreso</h2><span class="nota">Últimos ${dias} días frente a los ${dias} anteriores</span></div>
+    <div class="chips desliza prog-per">${PERIODOS_PROG.map(([k, , t]) => `<button type="button" class="chip ${k === P[0] ? 'on' : ''}" data-prog-per="${k}">${t}</button>`).join('')}</div>
+    <div class="prog-tres">
+      <div class="prog-caja"><small>Récords</small><b>${nA}</b>
+        <span class="${dif > 0 ? 'sube' : dif < 0 ? 'baja' : ''}">${dif > 0 ? `▲ ${dif} más` : dif < 0 ? `▼ ${-dif} menos` : '= igual'}</span><em>${medTxt}</em></div>
+      <div class="prog-caja"><small>Volumen</small><b>${fmtVol(D.volA)}</b>${pctTxt(D.volA, D.volB)}<em>antes ${fmtVol(D.volB)}</em></div>
+      <div class="prog-caja"><small>1RM medio</small><b>${D.media == null ? '—' : `${sig(D.media)} %`}</b>
+        <span class="${D.media > 0 ? 'sube' : D.media < 0 ? 'baja' : ''}">${D.media == null ? 'sin datos' : D.media > 0 ? '▲ sube' : D.media < 0 ? '▼ baja' : '= igual'}</span><em>${D.rms.length} ejercicio${D.rms.length === 1 ? '' : 's'}</em></div>
+    </div>
+    <details class="prog-det"><summary>Ver el detalle</summary>
+      <h3>Récords del periodo (antes → ahora)</h3>
+      ${D.prA.length ? `<ul>${D.prA.slice().sort((x, y) => RANGO_MEDALLA[y.medalla] - RANGO_MEDALLA[x.medalla] || (y.antes ? y.valor / y.antes : 0) - (x.antes ? x.valor / x.antes : 0)).slice(0, 8).map(x =>
+        `<li><b>${MEDALLAS[x.medalla].e} ${esc(x.grupo ? nombrePR(x) : `${nomEj(ejercicio(x.e.ejercicioId))} · ${nombrePR(x)}`)}</b><span>${x.antes ? `${FMT_METRICA[x.k](x.antes)} → ` : ''}<b>${FMT_METRICA[x.k](x.valor)}</b>${x.antes ? ` ${pctTxt(x.valor, x.antes)}` : ''}</span></li>`).join('')}</ul>${D.prA.length > 8 ? `<p class="nota">y ${D.prA.length - 8} más</p>` : ''}` : '<p class="nota">Ningún récord en este periodo.</p>'}
+      <h3>Volumen por grupo</h3>
+      ${D.grupos.length ? `<ul>${D.grupos.map(g => `<li style="--cat:${colorCat(g.c)}"><b><i class="punto"></i>${esc(g.c.nombre)}</b><span>${fmtVol(g.a)} ${pctTxt(g.a, g.b)}</span></li>`).join('')}</ul>` : '<p class="nota">Sin datos.</p>'}
+      <h3>1RM estimado por ejercicio</h3>
+      ${D.rms.length ? `<ul>${D.rms.map(x => `<li><b>${esc(nomEj(ejercicio(x.id)))}</b><span>${fmtKg(x.b)} → ${fmtKg(x.a)} ${pctTxt(x.a, x.b)}</span></li>`).join('')}</ul>` : '<p class="nota">Hace falta haber hecho el ejercicio antes del periodo para comparar.</p>'}
+      <p class="nota">1RM estimado con la fórmula de Epley (peso × (1 + reps / 30)), con la mejor serie de cada periodo.</p>
+    </details>
+  </section>`;
+}
+
 /* ---------- Inicio ---------- */
 const CI = { tipo: leerLocal('calInicio', 'mes'), ref: null };
 function tarjetaHoyToca(h, dias) {
@@ -984,6 +1060,7 @@ function vistaInicio() {
         : estadoSync === 'error' ? `<div class="aviso"><b>No se puede conectar con la hoja.</b> No pasa nada: todo se guarda en este móvil y se subirá cuando vuelva a funcionar. <a href="#/ajustes">Ver ajustes</a></div>` : ''}
       ${tarjetaHoyToca(h, dias)}
       <a class="btn ${rutinaDelDia(h) ? '' : 'primario'} grande ancho" href="#/dia/${h}">${I.mas} Apuntar el entreno de hoy</a>
+      ${bloqueProgreso()}
       ${ultimoPeso ? `<h2 class="sec">Peso corporal <a href="#/peso">Ver progreso</a></h2>
         <a class="card fila" href="#/peso"><div class="cuerpo"><div class="tit">${fmtKg(ultimoPeso.kg)}</div><div class="sub">${mayus(haceDias(ultimoPeso.fecha))}</div></div></a>` : ''}
       <h2 class="sec">Últimos entrenos</h2>
@@ -996,6 +1073,7 @@ function vistaInicio() {
     bind() {
       const b = $('#sembrar'); if (b) b.onclick = () => { sembrar(true); toast('Ejercicios de ejemplo creados'); render(); };
       bindCal(CI, cal.p, () => { guardarLocal('calInicio', CI.tipo); render(); });
+      $$('[data-prog-per]').forEach(b => b.onclick = () => { guardarLocal('progPer', b.dataset.progPer); const d = $('.prog-det')?.open; render(); if (d) $('.prog-det').open = true; });
     },
   };
 }

@@ -676,3 +676,25 @@ a.dia span { font-size: 12px; font-weight: 600; text-transform: none; letter-spa
 .pleg.plegado .flecha { transform: none; }
 .pleg.plegado .pleg-cuerpo { display: none; }
 .pleg-cuerpo { display: grid; gap: 10px; }
+
+/* v46: Tu progreso en Inicio */
+.progreso-ini { margin-top: 12px; display: grid; gap: 10px; }
+.prog-cab { display: grid; gap: 2px; }
+.prog-cab h2 { margin: 0; font-size: 17px; }
+.prog-cab .nota { margin: 0; }
+.prog-per { margin: 0; }
+.prog-tres { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.prog-caja { display: grid; gap: 2px; align-content: start; padding: 10px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); min-width: 0; }
+.prog-caja small { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+.prog-caja b { font-size: 20px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prog-caja span, .prog-det span .sube, .prog-det span .baja { font-size: 13px; font-weight: 700; }
+.prog-caja em { font-style: normal; font-size: 12px; color: var(--muted); }
+.progreso-ini .sube { color: var(--pos); }
+.progreso-ini .baja { color: var(--neg); }
+.prog-det summary { cursor: pointer; font-weight: 600; color: var(--accent); font-size: 14px; }
+.prog-det h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); margin: 14px 0 6px; }
+.prog-det ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.prog-det li { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; flex-wrap: wrap; }
+.prog-det li b { font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+.prog-det li span { color: var(--text2); }
+.prog-det li i { color: var(--muted); font-style: normal; }
