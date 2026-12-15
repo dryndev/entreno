@@ -179,10 +179,28 @@ function aHoja(tabla, r) {
 
 /* ---------- Consultas ---------- */
 const vivos = tabla => Object.values(S[tabla]).filter(x => !x.borrado);
-const categorias = () => vivos('categorias').sort((a, b) => a.creado.localeCompare(b.creado));
+/** El orden que eliges arrastrando (categorías, ejercicios, rutinas). Va a la hoja como una fila especial de «rutinas»
+ * (id ORDEN_ID), con la lista «ejercicios» = ['c:idCategoria', 'e:idEjercicio', 'r:idRutina', …] en orden. */
+const ORDEN_ID = 'orden-listas';
+let ordenCache = { v: -1, m: null };
+function posOrden(clave) {
+  if (ordenCache.v !== VERSION_DATOS || !ordenCache.m) {
+    const l = S.rutinas[ORDEN_ID] && !S.rutinas[ORDEN_ID].borrado && Array.isArray(S.rutinas[ORDEN_ID].ejercicios) ? S.rutinas[ORDEN_ID].ejercicios : [];
+    ordenCache = { v: VERSION_DATOS, m: new Map(l.map((k, i) => [k, i])) };
+  }
+  return ordenCache.m.get(clave) ?? 1e9;
+}
+const porOrden = (pref, a, b) => posOrden(`${pref}:${a.id}`) - posOrden(`${pref}:${b.id}`);
+/** Guarda el orden de una lista (pref 'c', 'e' o 'r'); lo de las otras listas se queda igual */
+function guardarOrden(pref, ids) {
+  const r = S.rutinas[ORDEN_ID];
+  const resto = (r && !r.borrado && Array.isArray(r.ejercicios) ? r.ejercicios : []).filter(k => !k.startsWith(`${pref}:`));
+  marcar('rutinas', { id: ORDEN_ID, nombre: 'Orden de listas (no borrar)', ejercicios: [...resto, ...ids.map(id => `${pref}:${id}`)], creado: r?.creado || ahora(), borrado: false });
+}
+const categorias = () => vivos('categorias').sort((a, b) => porOrden('c', a, b) || a.creado.localeCompare(b.creado));
 const categoria = id => (S.categorias[id] && !S.categorias[id].borrado ? S.categorias[id] : { id: '', nombre: 'Sin categoría', color: 0 });
 const ejercicios = catId => vivos('ejercicios').filter(e => catId === undefined || e.categoriaId === catId)
-  .sort((a, b) => nomCorto(a).localeCompare(nomCorto(b), 'es'));
+  .sort((a, b) => porOrden('e', a, b) || nomCorto(a).localeCompare(nomCorto(b), 'es'));
 const ejercicio = id => S.ejercicios[id] || { id, nombre: '(ejercicio borrado)', categoriaId: '' };
 /** Para mostrar: el grupo muscular delante («Hombros - Mancuernas»). El ejercicio se sigue llamando solo «Mancuernas». */
 const nomEj = x => (x.categoriaId && S.categorias[x.categoriaId] && !S.categorias[x.categoriaId].borrado ? `${S.categorias[x.categoriaId].nombre} - ${nomCorto(x)}` : nomCorto(x));
@@ -212,7 +230,7 @@ const ordenCron = (a, b) => a.fecha.localeCompare(b.fecha) || a.creado.localeCom
 const entrenosDe = ejId => entrenos().filter(e => e.ejercicioId === ejId).sort(ordenCron);
 const enRango = (lista, desde, hasta) => lista.filter(e => e.fecha >= desde && e.fecha <= hasta);
 const pesos = () => vivos('pesos').sort((a, b) => a.fecha.localeCompare(b.fecha));
-const rutinas = () => vivos('rutinas').filter(r => r.id !== PLAN_ID).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+const rutinas = () => vivos('rutinas').filter(r => r.id !== PLAN_ID && r.id !== ORDEN_ID).sort((a, b) => porOrden('r', a, b) || a.nombre.localeCompare(b.nombre, 'es'));
 
 /* ---------- Plan semanal ----------
  * Se guarda en la pestaña «rutinas» como una fila especial (id PLAN_ID) cuya lista «ejercicios»
@@ -261,7 +279,7 @@ function unificarPoleas() {
   marcar('ejercicios', { ...queda, nombre: 'Polea ^ grip' });
   for (const e of Object.values(S.entrenos)) if (e.ejercicioId === POLEA_SE_VA) marcar('entrenos', { ...e, ejercicioId: POLEA_QUEDA });
   for (const r of Object.values(S.rutinas)) {
-    if (r.id === PLAN_ID || !r.ejercicios?.includes(POLEA_SE_VA)) continue;
+    if (r.id === PLAN_ID || r.id === ORDEN_ID || !r.ejercicios?.includes(POLEA_SE_VA)) continue;
     marcar('rutinas', { ...r, ejercicios: [...new Set(r.ejercicios.map(id => (id === POLEA_SE_VA ? POLEA_QUEDA : id)))] });
   }
   marcar('ejercicios', { ...va, borrado: true });
@@ -2213,7 +2231,7 @@ function vistaFormRutina(rut) {
     ${cabecera(rut ? 'Editar rutina' : 'Nueva rutina', { atras: '#/ejercicios' })}
     <main class="wrap"><form id="f" novalidate>
       <label class="campo"><span>Nombre</span><input name="nombre" maxlength="40" value="${esc(rut?.nombre || '')}" placeholder="Día de pecho, Pierna, Torso…"></label>
-      <fieldset><legend>Ejercicios de la rutina, en orden</legend><div class="card" id="sel"></div></fieldset>
+      <fieldset><legend>Ejercicios de la rutina, en orden</legend><p class="nota" style="margin:0 0 6px">Mantén pulsado uno y arrástralo para cambiar el orden.</p><div class="card" id="sel"></div></fieldset>
       <fieldset><legend>Toca para añadir</legend><div id="disp"></div></fieldset>
       <p class="err" id="err" hidden></p>
       <button class="btn primario ancho" type="submit">${rut ? 'Guardar' : 'Crear rutina'}</button>
@@ -2226,7 +2244,7 @@ function vistaFormRutina(rut) {
       const f = $('#f');
       function pintar() {
         $('#sel').innerHTML = sel.length ? sel.map((id, i) => `<div class="fila" data-id="${id}" style="--cat:${colorEj(id)}">
-          <button class="asa" type="button" data-asa aria-label="Mover ${esc(nomEj(ejercicio(id)))}: arrastra, o usa las flechas arriba y abajo">${I.asa}</button>
+          <button class="asa" type="button" data-asa aria-label="Mover ${esc(nomEj(ejercicio(id)))}: mantén pulsado y arrastra, o usa las flechas arriba y abajo">${I.asa}</button>
           <span class="num" style="color:var(--muted);font-weight:700;width:18px">${i + 1}</span><i class="punto"></i>
           <div class="cuerpo"><div class="tit">${esc(nomEj(ejercicio(id)))}</div></div>
           <button class="icon-btn" type="button" data-quita="${i}" aria-label="Quitar">${I.x}</button></div>`).join('')
@@ -2245,33 +2263,9 @@ function vistaFormRutina(rut) {
         pintar();
       };
 
-      // Arrastrar por el asa para reordenar (ratón y dedo). La captura va en la lista,
-      // que no se mueve, así no se pierde al recolocar la fila.
+      // Mantener pulsado y arrastrar para reordenar (como en todas las listas)
       const lista = $('#sel');
-      let arrastrada = null;
-      lista.addEventListener('pointerdown', ev => {
-        const asa = ev.target.closest('[data-asa]');
-        if (!asa) return;
-        ev.preventDefault();
-        arrastrada = asa.closest('.fila');
-        arrastrada.classList.add('arrastrando');
-        lista.setPointerCapture(ev.pointerId);
-      });
-      lista.addEventListener('pointermove', ev => {
-        if (!arrastrada) return;
-        const y = ev.clientY, antes = arrastrada.previousElementSibling, despues = arrastrada.nextElementSibling;
-        const mitad = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
-        if (antes && y < mitad(antes)) lista.insertBefore(arrastrada, antes);
-        else if (despues && y > mitad(despues)) lista.insertBefore(despues, arrastrada);
-      });
-      const soltar = () => {
-        if (!arrastrada) return;
-        arrastrada = null;
-        sel = $$('.fila', lista).map(r => r.dataset.id);
-        pintar();
-      };
-      lista.addEventListener('pointerup', soltar);
-      lista.addEventListener('pointercancel', soltar);
+      reordenarPulsando(lista, { item: '.fila', asa: '.fila', alSoltar: els => { sel = els.map(r => r.dataset.id); pintar(); } });
       // Teclado: flechas sobre el asa
       lista.addEventListener('keydown', ev => {
         const asa = ev.target.closest('[data-asa]');
@@ -2489,30 +2483,36 @@ function anadirRutinaAlDia(f, D, rut) {
   }
 }
 
-/** Reordenar los ejercicios del día: mantén pulsado uno (la cabecera o la línea compacta) y arrástralo.
- * Mientras arrastras, todos se ven plegados para que quepan; al soltar vuelven como estaban. */
-function reordenarPulsando(cont, alSoltar) {
-  const ASA = '.ejer h3, .ejer .compacto';
+/** Reordenar una lista manteniendo pulsado un elemento y arrastrándolo (dedo y ratón).
+ * item: los elementos de la lista (hermanos) · asa: dónde se puede pulsar · clase: se pone en cont mientras arrastras
+ * (p. ej. para plegarlo todo y que quepa) · alSoltar(elementos en el orden nuevo). */
+function reordenarPulsando(cont, { item, asa, clase = '', excluir = '.icon-btn, .btn, input, select, textarea', alSoltar }) {
   let g = null, tragarClick = false;
   const parar = () => { clearTimeout(g?.t); cancelAnimationFrame(g?.raf); };
   const mitad = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
-  cont.addEventListener('contextmenu', ev => { if (ev.target.closest(ASA)) ev.preventDefault(); });
+  const hermanos = sec => $$(item, cont).filter(x => x.parentElement === sec.parentElement);
+  const deAsa = t => { const a = t.closest(asa); return a && cont.contains(a) ? a.closest(item) : null; };
+  cont.addEventListener('contextmenu', ev => { if (deAsa(ev.target)) ev.preventDefault(); });
   cont.addEventListener('click', ev => { if (tragarClick) { ev.preventDefault(); ev.stopPropagation(); tragarClick = false; } }, true);
   cont.addEventListener('pointerdown', ev => {
-    if (g || ev.button > 0) return;
-    const asa = ev.target.closest(ASA);
-    if (!asa || ev.target.closest('.icon-btn')) return;
-    g = { sec: asa.closest('[data-item]'), id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, y: ev.clientY, activo: false };
+    if (g || ev.button > 0 || ev.target.closest(excluir)) return;
+    const sec = deAsa(ev.target);
+    if (!sec || !cont.contains(sec) || hermanos(sec).length < 2) return;
+    g = { sec, id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, y: ev.clientY, activo: false };
     g.t = setTimeout(activar, 420);
   });
   function activar() {
     const sec = g.sec, antes = sec.getBoundingClientRect().top;
-    cont.classList.add('reordenando');
-    scrollBy(0, sec.getBoundingClientRect().top - antes);   // que el ejercicio siga bajo el dedo
+    if (clase) cont.classList.add(clase);
+    scrollBy(0, sec.getBoundingClientRect().top - antes);   // que siga bajo el dedo
+    const falta = antes - sec.getBoundingClientRect().top;  // la página no da para desplazarse: un hueco arriba mientras tanto
+    if (falta > 1) cont.style.paddingTop = `${falta + (parseFloat(getComputedStyle(cont).paddingTop) || 0)}px`;
     sec.classList.add('arrastrando');
     try { sec.setPointerCapture(g.id); } catch { /* sin captura también va */ }
     navigator.vibrate?.(25);
-    Object.assign(g, { activo: true, yA: g.y, ty: 0, top0: sec.getBoundingClientRect().top });
+    // Dónde lo agarraste (si al plegar no se pudo desplazar la página, el elemento salta bajo el dedo)
+    Object.assign(g, { activo: true, ty: 0, off: Math.min(Math.max(g.y - antes, 0), sec.offsetHeight - 4) });
+    mover();
     const paso = () => {   // cerca de los bordes, la pantalla se desplaza sola
       const arriba = 90, abajo = innerHeight - 140;
       const v = g.y < arriba ? -(arriba - g.y) / 5 : g.y > abajo ? (g.y - abajo) / 5 : 0;
@@ -2522,14 +2522,14 @@ function reordenarPulsando(cont, alSoltar) {
     g.raf = requestAnimationFrame(paso);
   }
   function mover() {
-    const sec = g.sec, otros = $$('[data-item]', cont).filter(x => x !== sec);
+    const sec = g.sec, otros = hermanos(sec).filter(x => x !== sec);
     const antes = otros.filter(o => o.compareDocumentPosition(sec) & Node.DOCUMENT_POSITION_FOLLOWING);
     const despues = otros.filter(o => !antes.includes(o));
     const sube = antes.find(o => g.y < mitad(o));
     if (sube) sube.before(sec);
     else { const baja = despues.filter(o => g.y > mitad(o)).at(-1); if (baja) baja.after(sec); }
     const natural = sec.getBoundingClientRect().top - g.ty;
-    g.ty = g.top0 + (g.y - g.yA) - natural;
+    g.ty = g.y - g.off - natural;
     sec.style.transform = `translateY(${g.ty}px)`;
   }
   cont.addEventListener('pointermove', ev => {
@@ -2539,7 +2539,7 @@ function reordenarPulsando(cont, alSoltar) {
     ev.preventDefault();
     mover();
   });
-  // En el móvil, que el dedo arrastre el ejercicio y no la página
+  // En el móvil, que el dedo arrastre el elemento y no la página
   cont.addEventListener('touchmove', ev => { if (g?.activo) ev.preventDefault(); }, { passive: false });
   const soltar = ev => {
     if (!g || ev.pointerId !== g.id) return;
@@ -2551,13 +2551,16 @@ function reordenarPulsando(cont, alSoltar) {
     sec.style.transform = '';
     sec.classList.remove('arrastrando');
     const t = sec.getBoundingClientRect().top;
-    cont.classList.remove('reordenando');
+    if (clase) cont.classList.remove(clase);
+    cont.style.paddingTop = '';
     scrollBy(0, sec.getBoundingClientRect().top - t);
-    alSoltar($$('[data-item]', cont).map(x => +x.dataset.item));
+    alSoltar(hermanos(sec));
   };
   cont.addEventListener('pointerup', soltar);
   cont.addEventListener('pointercancel', soltar);
 }
+/** Vuelve a pintar la vista sin moverse de donde estabas */
+const repintarAqui = () => { const y = scrollY; render(); scrollTo(0, y); };
 
 function vistaDia(f) {
   const hoy = hoyISO(), futuro = f > hoy;
@@ -2641,13 +2644,14 @@ function vistaDia(f) {
         });
       };
       D.items.forEach(montar);
-      reordenarPulsando($('.dia-vista'), orden => {
+      reordenarPulsando($('.dia-vista'), { item: '[data-item]', asa: '.ejer h3, .ejer .compacto', clase: 'reordenando', alSoltar: els => {
+        const orden = els.map(x => +x.dataset.item);
         if (orden.every((x, k) => x === k)) return;
         D.items = orden.map(k => D.items[k]);
         D.orden = D.items.map(it => it.ejercicioId);
         persistirDia(f, D);
-        const y = scrollY; render(); scrollTo(0, y);
-      });
+        repintarAqui();
+      } });
       // Plegar / desplegar (tocando la flecha, el nombre o la línea compacta)
       $$('[data-plegar]').forEach(b => b.onclick = () => {
         const i = +b.dataset.plegar, sec = $(`[data-item="${i}"]`), si = !sec.classList.contains('plegado');
@@ -3432,19 +3436,19 @@ function vistaEjercicios() {
     ${cabPlegable(c.id || 'sin', `<span style="display:inline-flex;align-items:center;gap:8px;--cat:${colorCat(c)}"><i class="punto"></i>${esc(c.nombre)}</span>`, ejs.length, c.id ? `<a href="#/categoria/${c.id}">Editar</a>` : '')}
     <div class="card pleg-cuerpo">${ejs.length ? ejs.map(x => {
       const est = records().porEj[x.id];
-      return `<div class="fila" style="--cat:${colorCat(c)}">
+      return `<div class="fila" data-id="${x.id}" style="--cat:${colorCat(c)}">
         <a class="cuerpo" href="#/progreso/e/${x.id}"><div class="tit">${esc(nomCorto(x))}</div><div class="sub">${est ? `${est.n} sesiones · ${est.mejor.pesoMax ? 'máx. ' + fmtKg(est.mejor.pesoMax) : fmtN(est.mejor.repsMax) + ' reps'}` : 'Sin registros'}</div></a>
         <a class="btn peq" href="#/ejercicio/${x.id}">Editar</a></div>`;
     }).join('') : '<div class="vacio" style="padding:16px">Sin ejercicios</div>'}</div></section>`;
   const html = `
     ${cabecera('Ejercicios')}
     <main class="wrap">
-      <div class="fila-pleg"><button type="button" class="enlace-btn" id="pleg-todo">Plegar todo</button></div>
+      <div class="fila-pleg"><span class="nota">Mantén pulsado para cambiar el orden</span><button type="button" class="enlace-btn" id="pleg-todo">Plegar todo</button></div>
       <section class="pleg ${pl.has('rutinas') ? 'plegado' : ''}" data-sec="rutinas">
       ${cabPlegable('rutinas', 'Rutinas', rutinas().length, '<a href="#/rutina-editar/nueva">+ Nueva rutina</a>')}
       <div class="pleg-cuerpo">
       <a class="card fila enlace-plan" href="#/plan">${I.lista}<div class="cuerpo"><div class="tit">Plan semanal</div><div class="sub">${plan().map((r, i) => `${DIAS_SEM[i].slice(0, 1)}: ${r ? esc(r.nombre) : 'descanso'}`).join(' · ')}</div></div></a>
-      <div class="card">${rutinas().length ? rutinas().map(r => `<div class="fila">
+      <div class="card" id="lista-rutinas">${rutinas().length ? rutinas().map(r => `<div class="fila" data-id="${r.id}">
         <a class="cuerpo" href="#/rutina-editar/${r.id}"><div class="tit">${esc(r.nombre)}</div>
           <div class="sub">${esc(r.ejercicios.filter(id => S.ejercicios[id] && !S.ejercicios[id].borrado).map(id => nomEj(ejercicio(id))).join(' · '))}</div></a>
         <a class="btn peq primario" href="#/rutina/${r.id}">Empezar</a></div>`).join('')
@@ -3473,6 +3477,22 @@ function vistaEjercicios() {
         guardar(); pintarTodo();
       };
       pintarTodo();
+      // Orden: mantener pulsado y arrastrar (categorías por su título; ejercicios y rutinas, la fila)
+      const main = $('main.wrap');
+      reordenarPulsando(main, { item: 'section.pleg[data-sec]:not([data-sec="rutinas"]):not([data-sec="sin"])', asa: '.sec-pleg', clase: 'reord-cats',
+        excluir: '.icon-btn, .btn, .sec-pleg > a', alSoltar: els => { guardarOrden('c', els.map(x => x.dataset.sec)); repintarAqui(); } });
+      $$('section.pleg[data-sec] .pleg-cuerpo').forEach(cuerpo => {
+        if (cuerpo.closest('[data-sec="rutinas"]')) return;
+        reordenarPulsando(cuerpo, { item: '.fila[data-id]', asa: '.fila[data-id]', alSoltar: els => {
+          const cat = cuerpo.closest('section').dataset.sec, nuevos = els.map(x => x.dataset.id);
+          // Lista entera de ejercicios: la categoría tocada con su orden nuevo y las demás como estaban
+          const ids = [...categorias().flatMap(c => (c.id === cat ? nuevos : ejercicios(c.id).map(x => x.id))),
+            ...vivos('ejercicios').filter(x => !S.categorias[x.categoriaId] || S.categorias[x.categoriaId].borrado).map(x => x.id)];
+          guardarOrden('e', [...new Set(ids)]); repintarAqui();
+        } });
+      });
+      const lr = $('#lista-rutinas');
+      if (lr) reordenarPulsando(lr, { item: '.fila[data-id]', asa: '.fila[data-id]', alSoltar: els => { guardarOrden('r', els.map(x => x.dataset.id)); repintarAqui(); } });
     },
   };
 }
@@ -3894,7 +3914,7 @@ function render() {
     case 'pesos-maquina': v = vistaSelectorPesos(); break;
     case 'rutina': {
       const r = S.rutinas[p[1]];
-      if (!r || r.borrado || r.id === PLAN_ID) { location.replace('#/'); return; }
+      if (!r || r.borrado || r.id === PLAN_ID || r.id === ORDEN_ID) { location.replace('#/'); return; }
       // Empezar una rutina = añadir sus ejercicios a hoy
       const h = hoyISO(), D = modeloDia(h);
       anadirRutinaAlDia(h, D, r);
@@ -3902,7 +3922,7 @@ function render() {
       persistirDia(h, D);
       location.replace(`#/dia/${h}`); return;
     }
-    case 'rutina-editar': if (p[1] === PLAN_ID) { location.replace('#/plan'); return; } v = vistaFormRutina(p[1] === 'nueva' ? null : S.rutinas[p[1]]); break;
+    case 'rutina-editar': if (p[1] === PLAN_ID || p[1] === ORDEN_ID) { location.replace('#/plan'); return; } v = vistaFormRutina(p[1] === 'nueva' ? null : S.rutinas[p[1]]); break;
     case 'plan': v = vistaPlan(); break;
     default: location.replace('#/'); return;
   }

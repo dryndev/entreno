@@ -705,3 +705,12 @@ a.dia span { font-size: 12px; font-weight: 600; text-transform: none; letter-spa
 .dia-vista.reordenando .ejer .compacto { display: flex; }
 .dia-vista.reordenando .ejer { gap: 8px; }
 .ejer.arrastrando { position: relative; z-index: 5; box-shadow: 0 12px 30px rgba(0,0,0,.4); outline: 2px solid var(--accent); }
+
+/* v48: el mismo «mantén pulsado y arrastra» en más listas */
+#sel .fila, .pleg-cuerpo .fila[data-id], #lista-rutinas .fila, .sec-pleg { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.pleg-cuerpo .fila[data-id] a, #lista-rutinas .fila a, #sel .fila { -webkit-touch-callout: none; }
+.reord-cats .pleg-cuerpo { display: none; }
+.pleg.arrastrando { position: relative; z-index: 5; background: var(--card); border-radius: 12px; box-shadow: 0 12px 30px rgba(0,0,0,.4); outline: 2px solid var(--accent); }
+.fila.arrastrando { outline: 2px solid var(--accent); }
+.fila-pleg { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.fila-pleg .nota { margin: 0; }
