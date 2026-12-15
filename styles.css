@@ -666,3 +666,13 @@ a.dia span { font-size: 12px; font-weight: 600; text-transform: none; letter-spa
 .sug-plegable summary::after { content: '›'; margin-left: auto; font-size: 20px; line-height: 1; color: var(--muted); transform: rotate(90deg); transition: transform .15s; }
 .sug-plegable[open] summary::after { transform: rotate(-90deg); }
 .sug-plegable[open] summary { margin-bottom: 8px; }
+
+/* v45: plegar apartados en Ejercicios */
+.fila-pleg { display: flex; justify-content: flex-end; margin: 0 4px -8px; }
+.sec-pleg .pleg-btn { display: inline-flex; align-items: center; gap: 6px; flex: 1; min-width: 0; padding: 4px 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.sec-pleg .pleg-btn small { font-size: 12px; font-weight: 700; color: var(--muted); margin-left: 4px; text-transform: none; }
+.sec-pleg .flecha { display: grid; place-items: center; width: 20px; height: 20px; flex: none; color: var(--muted); transform: rotate(90deg); transition: transform .15s; }
+.sec-pleg .flecha svg { width: 16px; height: 16px; }
+.pleg.plegado .flecha { transform: none; }
+.pleg.plegado .pleg-cuerpo { display: none; }
+.pleg-cuerpo { display: grid; gap: 10px; }

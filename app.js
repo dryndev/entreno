@@ -3258,34 +3258,62 @@ function vistaPeso() {
 }
 
 /* ---------- Ejercicios y categorías ---------- */
+/** Apartados plegados en Ejercicios (en este móvil): 'rutinas' y los ids de categoría ('sin' = sin categoría) */
+const plegEj = () => new Set(leerLocal('plegEj', []) || []);
+/** Cabecera de un apartado que se pliega: flecha + título (+ cuántos) y, a la derecha, un enlace */
+const cabPlegable = (clave, titulo, n, derecha = '') => `<h2 class="sec sec-pleg"><button type="button" class="pleg-btn" data-pleg="${clave}" aria-expanded="${!plegEj().has(clave)}">
+    <span class="flecha">${I.der}</span>${titulo}<small>${n}</small></button>${derecha}</h2>`;
 function vistaEjercicios() {
   const cats = categorias();
   const sinCat = vivos('ejercicios').filter(x => !S.categorias[x.categoriaId] || S.categorias[x.categoriaId].borrado);
-  const bloque = (c, ejs) => `<h2 class="sec"><span style="display:inline-flex;align-items:center;gap:8px;--cat:${colorCat(c)}"><i class="punto"></i>${esc(c.nombre)}</span>
-      ${c.id ? `<a href="#/categoria/${c.id}">Editar</a>` : ''}</h2>
-    <div class="card">${ejs.length ? ejs.map(x => {
+  const pl = plegEj();
+  const bloque = (c, ejs) => `<section class="pleg ${pl.has(c.id || 'sin') ? 'plegado' : ''}" data-sec="${c.id || 'sin'}">
+    ${cabPlegable(c.id || 'sin', `<span style="display:inline-flex;align-items:center;gap:8px;--cat:${colorCat(c)}"><i class="punto"></i>${esc(c.nombre)}</span>`, ejs.length, c.id ? `<a href="#/categoria/${c.id}">Editar</a>` : '')}
+    <div class="card pleg-cuerpo">${ejs.length ? ejs.map(x => {
       const est = records().porEj[x.id];
       return `<div class="fila" style="--cat:${colorCat(c)}">
         <a class="cuerpo" href="#/progreso/e/${x.id}"><div class="tit">${esc(nomCorto(x))}</div><div class="sub">${est ? `${est.n} sesiones · ${est.mejor.pesoMax ? 'máx. ' + fmtKg(est.mejor.pesoMax) : fmtN(est.mejor.repsMax) + ' reps'}` : 'Sin registros'}</div></a>
         <a class="btn peq" href="#/ejercicio/${x.id}">Editar</a></div>`;
-    }).join('') : '<div class="vacio" style="padding:16px">Sin ejercicios</div>'}</div>`;
+    }).join('') : '<div class="vacio" style="padding:16px">Sin ejercicios</div>'}</div></section>`;
   const html = `
     ${cabecera('Ejercicios')}
     <main class="wrap">
-      <h2 class="sec" style="margin-top:6px">Rutinas <a href="#/rutina-editar/nueva">+ Nueva rutina</a></h2>
+      <div class="fila-pleg"><button type="button" class="enlace-btn" id="pleg-todo">Plegar todo</button></div>
+      <section class="pleg ${pl.has('rutinas') ? 'plegado' : ''}" data-sec="rutinas">
+      ${cabPlegable('rutinas', 'Rutinas', rutinas().length, '<a href="#/rutina-editar/nueva">+ Nueva rutina</a>')}
+      <div class="pleg-cuerpo">
       <a class="card fila enlace-plan" href="#/plan">${I.lista}<div class="cuerpo"><div class="tit">Plan semanal</div><div class="sub">${plan().map((r, i) => `${DIAS_SEM[i].slice(0, 1)}: ${r ? esc(r.nombre) : 'descanso'}`).join(' · ')}</div></div></a>
       <div class="card">${rutinas().length ? rutinas().map(r => `<div class="fila">
         <a class="cuerpo" href="#/rutina-editar/${r.id}"><div class="tit">${esc(r.nombre)}</div>
           <div class="sub">${esc(r.ejercicios.filter(id => S.ejercicios[id] && !S.ejercicios[id].borrado).map(id => nomEj(ejercicio(id))).join(' · '))}</div></a>
         <a class="btn peq primario" href="#/rutina/${r.id}">Empezar</a></div>`).join('')
         : '<div class="vacio" style="padding:16px">Crea rutinas como «Día de pecho» para cargar sus ejercicios de golpe.</div>'}</div>
+      </div></section>
       <h2 class="sec">Ejercicios y categorías</h2>
       <div class="fila2"><a class="btn" href="#/ejercicio/nuevo">${I.mas} Ejercicio</a><a class="btn" href="#/categoria/nueva">${I.mas} Categoría</a></div>
       ${cats.map(c => bloque(c, ejercicios(c.id))).join('')}
       ${sinCat.length ? bloque({ id: '', nombre: 'Sin categoría', color: 0 }, sinCat) : ''}
     </main>
     ${nav('ejercicios')}`;
-  return { html };
+  return {
+    html,
+    bind() {
+      const secs = () => $$('section.pleg');
+      const guardar = () => guardarLocal('plegEj', secs().filter(x => x.classList.contains('plegado')).map(x => x.dataset.sec));
+      const pintarTodo = () => { $('#pleg-todo').textContent = secs().every(x => x.classList.contains('plegado')) ? 'Desplegar todo' : 'Plegar todo'; };
+      $$('[data-pleg]').forEach(b => b.onclick = () => {
+        const si = b.closest('section.pleg').classList.toggle('plegado');
+        b.setAttribute('aria-expanded', !si);
+        guardar(); pintarTodo();
+      });
+      $('#pleg-todo').onclick = () => {
+        const plegar = !secs().every(x => x.classList.contains('plegado'));
+        secs().forEach(x => { x.classList.toggle('plegado', plegar); $('[data-pleg]', x).setAttribute('aria-expanded', !plegar); });
+        guardar(); pintarTodo();
+      };
+      pintarTodo();
+    },
+  };
 }
 
 function vistaFormCategoria(c) {
