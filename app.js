@@ -447,6 +447,23 @@ function badgesPR(id) {
 /** Texto de un récord en una línea: «🥇 Peso máximo: 40 kg» */
 const lineaPR = p => `${MEDALLAS[p.medalla].e} ${nombrePR(p)}: ${FMT_METRICA[p.k](p.valor)}`;
 
+/** Hoja con los récords de un entreno: cuál, cuánto, cuánto tenías antes y qué significa cada medalla */
+function verPRs(id) {
+  const e = S.entrenos[id], l = records().prs[id] || [];
+  if (!e || !l.length) return;
+  const c = document.createElement('div');
+  c.className = 'celebra';
+  c.innerHTML = `<div class="caja resumen hoja-prs" role="dialog" aria-label="Récords">
+    <h2>${l.length === 1 ? '1 récord' : `${l.length} récords`}</h2><p>${esc(nomEj(ejercicio(e.ejercicioId)))} · ${esc(fechaCorta(e.fecha))}</p>
+    <ul class="logros">${l.map(p => `<li><span class="copa medalla" aria-hidden="true">${MEDALLAS[p.medalla].e}</span><div>
+      <b>${esc(nombrePR(p))}: ${FMT_METRICA[p.k](p.valor)}</b>
+      <small>${p.antes ? `Antes: ${FMT_METRICA[p.k](p.antes)} · ${pctTxt(p.valor, p.antes)}` : 'Primera marca'} · ${MEDALLAS[p.medalla].t}: ${MEDALLAS[p.medalla].d}</small></div></li>`).join('')}</ul>
+    <p class="nota">Peso máximo: el más alto de una serie · Mejor serie: reps × kg de tu mejor serie · Volumen: reps × kg de todas las series · 1RM: lo que podrías levantar una vez (fórmula de Epley) · Volumen del grupo: lo de todo el grupo muscular ese día o esa semana.</p>
+    <button class="btn primario ancho" type="button">Cerrar</button></div>`;
+  c.onclick = ev => { if (ev.target === c || ev.target.closest('button')) c.remove(); };
+  document.body.append(c);
+}
+
 function resumenSeries(e) {
   const s = e.series;
   if (!s.length) return '';
@@ -2597,7 +2614,7 @@ function vistaDia(f) {
             <span class="ok-ej" aria-label="Guardado">✓</span><i class="punto"></i><span class="nom" data-plegar="${i}">${nombre(it.ejercicioId)}${vez ? ` <small class="vez">(${vez + 1}ª vez)</small>` : ''}</span>
             <button class="icon-btn editar-ej" type="button" data-editar-ej="${it.ejercicioId}" aria-label="Editar ${nombre(it.ejercicioId)}">${I.lapiz}</button>
             <button class="icon-btn editar-ej" type="button" data-quitar-ej="${i}" aria-label="Quitar ${nombre(it.ejercicioId)} de este día">${I.papelera}</button></h3>
-          ${prs ? `<div class="prs">${badgesPR(it.guardadoId)}</div>` : ''}
+          ${prs ? `<button type="button" class="prs prs-btn" data-ver-prs="${i}" aria-label="Ver los récords de ${nombre(it.ejercicioId)}">${badgesPR(it.guardadoId)}<span class="ver-prs">Ver cuáles ›</span></button>` : ''}
           <button type="button" class="compacto" data-plegar="${i}" aria-label="Desplegar">${compactoEj(it)}</button>
           <p class="nota" style="padding:0">${prev ? `Última vez (${fechaCorta(prev.fecha)}): <b>${esc(resumenSeries(prev))}</b>` : 'Primera vez con este ejercicio'} · descanso ${fmtSeg(descansoDe(it.ejercicioId))}</p>
           ${it.guardadoId ? '' : sugPlegable(it.ejercicioId, prev)}
@@ -2678,6 +2695,7 @@ function vistaDia(f) {
         D.items.forEach((it, i) => { $(`[data-item="${i}"]`).classList.toggle('plegado', !todos); plegar(`${f}/${it.k}`, !todos); });
         pt.textContent = todos ? 'Plegar todos' : 'Desplegar todos';
       };
+      $$('[data-ver-prs]').forEach(b => b.onclick = () => verPRs(D.items[+b.dataset.verPrs].guardadoId));
       $$('[data-nota-ej]').forEach(inp => inp.oninput = () => { D.items[+inp.dataset.notaEj].nota = inp.value; guardar(); });
       $$('[data-editar-ej]').forEach(b => b.onclick = () => editarEjercicioEnHoja(b.dataset.editarEj, () => render()));
       $$('[data-quitar-ej]').forEach(b => b.onclick = () => {
