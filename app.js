@@ -979,9 +979,6 @@ function vistaInicio() {
         : estadoSync === 'error' ? `<div class="aviso"><b>No se puede conectar con la hoja.</b> No pasa nada: todo se guarda en este móvil y se subirá cuando vuelva a funcionar. <a href="#/ajustes">Ver ajustes</a></div>` : ''}
       ${tarjetaHoyToca(h, dias)}
       <a class="btn ${rutinaDelDia(h) ? '' : 'primario'} grande ancho" href="#/dia/${h}">${I.mas} Apuntar el entreno de hoy</a>
-      ${rutinas().length ? `<h2 class="sec">Empezar rutina <a href="#/ejercicios">Editar</a></h2>
-        <div class="chips">${rutinas().map(r => `<a class="chip" href="#/rutina/${r.id}">${I.lista}${esc(r.nombre)}</a>`).join('')}</div>`
-        : `<p class="nota" style="margin-top:10px;text-align:center">¿Siempre haces lo mismo? <a href="#/rutina-editar/nueva" style="color:var(--accent);font-weight:600">Crea una rutina</a></p>`}
       ${ultimoPeso ? `<h2 class="sec">Peso corporal <a href="#/peso">Ver progreso</a></h2>
         <a class="card fila" href="#/peso"><div class="cuerpo"><div class="tit">${fmtKg(ultimoPeso.kg)}</div><div class="sub">${mayus(haceDias(ultimoPeso.fecha))}</div></div></a>` : ''}
       ${prsRecientes.length ? `<h2 class="sec">Récords recientes</h2>
