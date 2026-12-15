@@ -2375,6 +2375,14 @@ function itemNuevo(id, f) {
 }
 const itemDeGuardado = e => ({ ejercicioId: e.ejercicioId, guardadoId: e.id, nota: e.nota || '', firma: JSON.stringify(e.series),
   series: e.series.map(x => ({ r: x.r, kg: x.kg, c: x.c, rir: x.rir, hecha: true })) });
+/** Pone a cada ejercicio del día una clave distinta (para plegarlo, ordenarlo…), aunque el ejercicio se repita */
+function clavesDia(D) {
+  const usadas = new Set();
+  for (const it of D.items) {
+    if (!it.k || usadas.has(it.k)) it.k = usadas.has(it.ejercicioId) ? `${it.ejercicioId}#${it.guardadoId || uid()}` : it.ejercicioId;
+    usadas.add(it.k);
+  }
+}
 /** Un ejercicio planeado que no has tocado: no hace falta guardarlo (se vuelve a sacar del plan) */
 const sinTocar = it => !it.guardadoId && !(it.nota || '').trim() && it.series.every(x => !x.hecha && !x.editada && (x.pre || !String(x.r ?? '').trim()));
 
@@ -2396,7 +2404,7 @@ function modeloDia(f) {
     if (e) {
       usados.add(e.id);
       // Si cambió en otro sitio (otro móvil, la hoja), manda lo guardado
-      if (it.firma !== JSON.stringify(e.series)) { const b = itemDeGuardado(e); b.series.push(...it.series.filter(x => !x.hecha)); D.items.push(b); }
+      if (it.firma !== JSON.stringify(e.series)) { const b = itemDeGuardado(e); b.k = it.k; b.series.push(...it.series.filter(x => !x.hecha)); D.items.push(b); }
       else D.items.push({ ...it, nota: e.nota || '' });
       continue;
     }
@@ -2408,10 +2416,11 @@ function modeloDia(f) {
     if (!S.ejercicios[id] || S.ejercicios[id].borrado || D.quitados.includes(id) || D.items.some(it => it.ejercicioId === id)) continue;
     D.items.push(itemNuevo(id, f));
   }
+  clavesDia(D);
   if (D0.orden?.length) {
     // El orden que elegiste arrastrando; lo nuevo (no estaba al ordenar) va al final
-    const pos = id => { const k = D0.orden.indexOf(id); return k < 0 ? 1e9 : k; };
-    D.items.sort((a, b) => pos(a.ejercicioId) - pos(b.ejercicioId));
+    const pos = it => { const k = D0.orden.indexOf(it.k); return k < 0 ? 1e9 : k; };
+    D.items.sort((a, b) => pos(a) - pos(b));
     D.orden = D0.orden;
   }
   return D;
@@ -2436,7 +2445,7 @@ function persistirDia(f, D) {
   }
   const m = diasLocal(), items = D.items.filter(it => !sinTocar(it));
   if (items.length || D.quitados.length || D.orden?.length) {
-    m[f] = { quitados: D.quitados, ...(D.orden?.length ? { orden: D.orden } : {}), items: items.map(it => ({ ejercicioId: it.ejercicioId, guardadoId: it.guardadoId || null, nota: it.nota || '', firma: it.firma || null, series: it.series.map(limpiaSerie) })) };
+    m[f] = { quitados: D.quitados, ...(D.orden?.length ? { orden: D.orden } : {}), items: items.map(it => ({ ejercicioId: it.ejercicioId, k: it.k, guardadoId: it.guardadoId || null, nota: it.nota || '', firma: it.firma || null, series: it.series.map(limpiaSerie) })) };
   } else delete m[f];
   const lim = masDias(hoyISO(), -60);
   for (const k of Object.keys(m)) if (k < lim) delete m[k];
@@ -2576,15 +2585,16 @@ function vistaDia(f) {
         <a class="icon-btn" href="#/dia/${masDias(f, 1)}" aria-label="Día siguiente">${I.der}</a>
       </div>
       <div class="resumen-fila"><p class="nota resumen-dia" id="resumen-dia"></p>
-        ${D.items.length > 1 ? `<button type="button" class="enlace-btn" id="plegar-todo">${D.items.every(it => plegados().has(`${f}/${it.ejercicioId}`)) ? 'Desplegar todos' : 'Plegar todos'}</button>` : ''}</div>
+        ${D.items.length > 1 ? `<button type="button" class="enlace-btn" id="plegar-todo">${D.items.every(it => plegados().has(`${f}/${it.k}`)) ? 'Desplegar todos' : 'Plegar todos'}</button>` : ''}</div>
       ${futuro ? '<div class="aviso">Día por venir: apunta lo que vas a hacer. Las series se podrán marcar ✓ ese día.</div>' : ''}
       ${D.items.some(it => !it.guardadoId && sugerencia(it.ejercicioId, previoAntes(it.ejercicioId, f))) ? `<button class="btn ancho" type="button" id="rellenar-todo">${I.progreso} Rellenar lo pendiente con lo que toca</button>` : ''}
       ${D.items.map((it, i) => {
         const prev = previoAntes(it.ejercicioId, f, it.guardadoId), prs = it.guardadoId && records().prs[it.guardadoId];
-        const pleg = plegados().has(`${f}/${it.ejercicioId}`);
+        const pleg = plegados().has(`${f}/${it.k}`);
+        const vez = D.items.slice(0, i).filter(x => x.ejercicioId === it.ejercicioId).length;
         return `<section class="card pad ejer ${it.guardadoId ? 'ya-hecho' : ''} ${pleg ? 'plegado' : ''}" data-item="${i}" style="--cat:${colorEj(it.ejercicioId)}">
           <h3><button type="button" class="plegar" data-plegar="${i}" aria-expanded="${!pleg}" aria-label="Plegar o desplegar ${nombre(it.ejercicioId)}">${I.der}</button>
-            <span class="ok-ej" aria-label="Guardado">✓</span><i class="punto"></i><span class="nom" data-plegar="${i}">${nombre(it.ejercicioId)}</span>
+            <span class="ok-ej" aria-label="Guardado">✓</span><i class="punto"></i><span class="nom" data-plegar="${i}">${nombre(it.ejercicioId)}${vez ? ` <small class="vez">(${vez + 1}ª vez)</small>` : ''}</span>
             <button class="icon-btn editar-ej" type="button" data-editar-ej="${it.ejercicioId}" aria-label="Editar ${nombre(it.ejercicioId)}">${I.lapiz}</button>
             <button class="icon-btn editar-ej" type="button" data-quitar-ej="${i}" aria-label="Quitar ${nombre(it.ejercicioId)} de este día">${I.papelera}</button></h3>
           ${prs ? `<div class="prs">${badgesPR(it.guardadoId)}</div>` : ''}
@@ -2599,12 +2609,15 @@ function vistaDia(f) {
         <summary>${I.mas} Añadir ejercicio</summary>
         ${rutinas().length ? `<p class="nota">Una rutina entera</p><div class="chips">${rutinas().map(x => `<button type="button" class="chip" data-anade-rut="${x.id}">${I.lista}${esc(x.nombre)}</button>`).join('')}</div>` : ''}
         ${categorias().map(c => {
-          const libres = ejercicios(c.id).filter(x => !D.items.some(it => it.ejercicioId === x.id));
-          return libres.length ? `<p class="nota">${esc(c.nombre)}</p><div class="chips">${libres.map(x => `<button type="button" class="chip" data-anade-ej="${x.id}" style="--cat:${colorCat(c)}"><i class="punto"></i>${esc(nomCorto(x))}</button>`).join('')}</div>` : '';
+          const todos = ejercicios(c.id);
+          return todos.length ? `<p class="nota">${esc(c.nombre)}</p><div class="chips">${todos.map(x => {
+            const ya = D.items.some(it => it.ejercicioId === x.id);
+            return `<button type="button" class="chip ${ya ? 'ya-esta' : ''}" data-anade-ej="${x.id}" style="--cat:${colorCat(c)}" ${ya ? `aria-label="${esc(nomCorto(x))}: ya está, añadirlo otra vez"` : ''}><i class="punto"></i>${esc(nomCorto(x))}${ya ? ' <small>+1</small>' : ''}</button>`;
+          }).join('')}</div>` : '';
         }).join('')}
         <a class="btn peq" href="#/ejercicio/nuevo" style="margin-top:10px">${I.mas} Crear ejercicio nuevo</a>
       </details>
-      <p class="nota">Toca ✓ en cada serie al hacerla: se guarda al momento (y empieza el descanso si es hoy). Si la desmarcas, se quita, como si no la hubieras hecho. Desliza una serie a la izquierda para fallo/recámara o borrarla. Mantén pulsado un ejercicio y arrástralo para cambiar el orden.</p>
+      <p class="nota">Toca ✓ en cada serie al hacerla: se guarda al momento (y empieza el descanso si es hoy). Si la desmarcas, se quita, como si no la hubieras hecho. Desliza una serie a la izquierda para fallo/recámara o borrarla. Mantén pulsado un ejercicio y arrástralo para cambiar el orden. Puedes añadir el mismo ejercicio más de una vez (los que ya están salen con «+1»).</p>
       <button class="btn ancho" type="button" id="ver-resumen" hidden>Ver resumen del día</button>
     </main>
     ${nav(volverDia.startsWith('#/historial') ? 'historial' : '')}`;
@@ -2648,7 +2661,7 @@ function vistaDia(f) {
         const orden = els.map(x => +x.dataset.item);
         if (orden.every((x, k) => x === k)) return;
         D.items = orden.map(k => D.items[k]);
-        D.orden = D.items.map(it => it.ejercicioId);
+        D.orden = D.items.map(it => it.k);
         persistirDia(f, D);
         repintarAqui();
       } });
@@ -2657,12 +2670,12 @@ function vistaDia(f) {
         const i = +b.dataset.plegar, sec = $(`[data-item="${i}"]`), si = !sec.classList.contains('plegado');
         sec.classList.toggle('plegado', si);
         $('.plegar', sec).setAttribute('aria-expanded', !si);
-        plegar(`${f}/${D.items[i].ejercicioId}`, si);
+        plegar(`${f}/${D.items[i].k}`, si);
       });
       const pt = $('#plegar-todo');
       if (pt) pt.onclick = () => {
         const todos = D.items.every((it, i) => $(`[data-item="${i}"]`).classList.contains('plegado'));
-        D.items.forEach((it, i) => { $(`[data-item="${i}"]`).classList.toggle('plegado', !todos); plegar(`${f}/${it.ejercicioId}`, !todos); });
+        D.items.forEach((it, i) => { $(`[data-item="${i}"]`).classList.toggle('plegado', !todos); plegar(`${f}/${it.k}`, !todos); });
         pt.textContent = todos ? 'Plegar todos' : 'Desplegar todos';
       };
       $$('[data-nota-ej]').forEach(inp => inp.oninput = () => { D.items[+inp.dataset.notaEj].nota = inp.value; guardar(); });
@@ -2672,14 +2685,15 @@ function vistaDia(f) {
         if (it.guardadoId && !confirm(`¿Quitar ${nomEj(ejercicio(it.ejercicioId))} de este día? Se borran sus series guardadas.`)) return;
         const e = it.guardadoId && S.entrenos[it.guardadoId];
         if (e && !e.borrado) marcar('entrenos', { ...e, borrado: true });
-        if (!D.quitados.includes(it.ejercicioId)) D.quitados.push(it.ejercicioId);
         D.items.splice(i, 1);
+        if (!D.quitados.includes(it.ejercicioId) && !D.items.some(x => x.ejercicioId === it.ejercicioId)) D.quitados.push(it.ejercicioId);
         persistirDia(f, D); toast('Quitado de este día'); render();
       });
       $$('[data-anade-ej]').forEach(b => b.onclick = () => {
         const id = b.dataset.anadeEj;
         D.items.push(itemNuevo(id, f));
         D.quitados = D.quitados.filter(x => x !== id);
+        clavesDia(D);
         const it = D.items.at(-1); it.series.forEach(x => { x.editada = true; });   // que se quede aunque no lo toques
         persistirDia(f, D); render();
         $$('[data-item]').at(-1)?.scrollIntoView({ block: 'start' });
@@ -2687,6 +2701,7 @@ function vistaDia(f) {
       $$('[data-anade-rut]').forEach(b => b.onclick = () => {
         const n0 = D.items.length;
         anadirRutinaAlDia(f, D, S.rutinas[b.dataset.anadeRut]);
+        clavesDia(D);
         D.items.slice(n0).forEach(it => it.series.forEach(x => { x.editada = true; }));
         persistirDia(f, D); render();
         if (D.items.length > n0) $(`[data-item="${n0}"]`)?.scrollIntoView({ block: 'start' }); else toast('Ya estaban todos');

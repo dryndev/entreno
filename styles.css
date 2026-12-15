@@ -722,3 +722,8 @@ a.dia span { font-size: 12px; font-weight: 600; text-transform: none; letter-spa
 .ejer { grid-template-columns: minmax(0, 1fr); }
 .ejer h3 { min-width: 0; }
 .ejer h3 > :not(.nom) { flex: none; }
+
+/* v50: el mismo ejercicio varias veces en un día */
+.ejer h3 .nom .vez { font-size: 13px; font-weight: 600; color: var(--muted); }
+.chip.ya-esta { opacity: .75; }
+.chip.ya-esta small { font-weight: 800; color: var(--accent); margin-left: 2px; }
