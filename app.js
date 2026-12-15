@@ -2299,6 +2299,27 @@ function relativoDia(f) {
   const n = diasEntre(hoyISO(), f);
   return n === 0 ? 'Hoy' : n === -1 ? 'Ayer' : n === 1 ? 'Mañana' : n < 0 ? `Hace ${-n} días` : `Dentro de ${n} días`;
 }
+/** Ejercicios plegados (en este móvil), por día: «fecha/ejercicioId» */
+const plegados = () => new Set(leerLocal('plegados', []) || []);
+function plegar(clave, si) {
+  const p = plegados();
+  si ? p.add(clave) : p.delete(clave);
+  const lim = masDias(hoyISO(), -60);
+  guardarLocal('plegados', [...p].filter(k => k.slice(0, 10) >= lim));
+}
+/** La vista compacta de un ejercicio plegado: sus series en una línea (las hechas en verde) */
+function compactoEj(it) {
+  const hechas = it.series.filter(x => x.hecha).length;
+  const txt = x => `${valorInput(x.r) || '—'}×${valorInput(x.kg) || '0'}`;
+  return `<span class="cmp-n">${hechas}/${it.series.length}</span>${it.series.map(x => `<span class="cmp-s ${x.hecha ? 'si' : ''}">${x.hecha ? '✓ ' : ''}${esc(txt(x))}</span>`).join('')}`;
+}
+/** La sugerencia dentro de un desplegable, plegado de entrada (en el resumen, qué toca) */
+function sugPlegable(ejId, prev) {
+  const html = htmlSugerencia(ejId, prev);
+  if (!html) return '';
+  const sug = sugerencia(ejId, prev);
+  return `<details class="sug-plegable"><summary>${I.progreso}<span>Sugerencia: <b>${esc(sug ? sug.texto : 'primera vez')}</b></span></summary>${html}</details>`;
+}
 /** «14 de diciembre» (con el año si no es este) */
 function tituloDia(f) {
   const d = deISO(f);
@@ -2326,18 +2347,22 @@ function vistaDia(f) {
         <b>${DIAS_SEM[idxDia(f)]} · ${relativoDia(f).toLowerCase()}${r ? `<small>Plan: «${esc(r.nombre)}»</small>` : ''}</b>
         <a class="icon-btn" href="#/dia/${masDias(f, 1)}" aria-label="Día siguiente">${I.der}</a>
       </div>
-      <p class="nota resumen-dia" id="resumen-dia"></p>
+      <div class="resumen-fila"><p class="nota resumen-dia" id="resumen-dia"></p>
+        ${D.items.length > 1 ? `<button type="button" class="enlace-btn" id="plegar-todo">${D.items.every(it => plegados().has(`${f}/${it.ejercicioId}`)) ? 'Desplegar todos' : 'Plegar todos'}</button>` : ''}</div>
       ${futuro ? '<div class="aviso">Día por venir: apunta lo que vas a hacer. Las series se podrán marcar ✓ ese día.</div>' : ''}
       ${D.items.some(it => !it.guardadoId && sugerencia(it.ejercicioId, previoAntes(it.ejercicioId, f))) ? `<button class="btn ancho" type="button" id="rellenar-todo">${I.progreso} Rellenar lo pendiente con lo que toca</button>` : ''}
       ${D.items.map((it, i) => {
         const prev = previoAntes(it.ejercicioId, f, it.guardadoId), prs = it.guardadoId && records().prs[it.guardadoId];
-        return `<section class="card pad ejer ${it.guardadoId ? 'ya-hecho' : ''}" data-item="${i}" style="--cat:${colorEj(it.ejercicioId)}">
-          <h3><span class="ok-ej" aria-label="Guardado">✓</span><i class="punto"></i><span class="nom">${nombre(it.ejercicioId)}</span>
+        const pleg = plegados().has(`${f}/${it.ejercicioId}`);
+        return `<section class="card pad ejer ${it.guardadoId ? 'ya-hecho' : ''} ${pleg ? 'plegado' : ''}" data-item="${i}" style="--cat:${colorEj(it.ejercicioId)}">
+          <h3><button type="button" class="plegar" data-plegar="${i}" aria-expanded="${!pleg}" aria-label="Plegar o desplegar ${nombre(it.ejercicioId)}">${I.der}</button>
+            <span class="ok-ej" aria-label="Guardado">✓</span><i class="punto"></i><span class="nom" data-plegar="${i}">${nombre(it.ejercicioId)}</span>
             <button class="icon-btn editar-ej" type="button" data-editar-ej="${it.ejercicioId}" aria-label="Editar ${nombre(it.ejercicioId)}">${I.lapiz}</button>
             <button class="icon-btn editar-ej" type="button" data-quitar-ej="${i}" aria-label="Quitar ${nombre(it.ejercicioId)} de este día">${I.papelera}</button></h3>
           ${prs ? `<div class="prs">${badgesPR(it.guardadoId)}</div>` : ''}
+          <button type="button" class="compacto" data-plegar="${i}" aria-label="Desplegar">${compactoEj(it)}</button>
           <p class="nota" style="padding:0">${prev ? `Última vez (${fechaCorta(prev.fecha)}): <b>${esc(resumenSeries(prev))}</b>` : 'Primera vez con este ejercicio'} · descanso ${fmtSeg(descansoDe(it.ejercicioId))}</p>
-          ${it.guardadoId ? '' : htmlSugerencia(it.ejercicioId, prev)}
+          ${it.guardadoId ? '' : sugPlegable(it.ejercicioId, prev)}
           <div data-editor="${i}"></div>
           <input class="nota-ej" data-nota-ej="${i}" maxlength="200" value="${esc(it.nota || '')}" placeholder="Nota (opcional): sensaciones, técnica…" aria-label="Nota de ${nombre(it.ejercicioId)}">
         </section>`;
@@ -2367,7 +2392,12 @@ function vistaDia(f) {
         $('#resumen-dia').innerHTML = l.length ? `Hecho: <b>${l.length}</b> ejercicio${l.length > 1 ? 's' : ''} · <b>${ser}</b> serie${ser > 1 ? 's' : ''}${vol ? ` · <b>${fmtVol(vol)}</b>` : ''}${nPR ? ` · <b>${nPR}</b> con récord` : ''}`
           : futuro ? '' : 'Aún no hay nada marcado como hecho.';
         $('#ver-resumen').hidden = !l.length;
-        D.items.forEach((it, i) => $(`[data-item="${i}"]`)?.classList.toggle('ya-hecho', !!it.guardadoId));
+        D.items.forEach((it, i) => {
+          const sec = $(`[data-item="${i}"]`);
+          if (!sec) return;
+          sec.classList.toggle('ya-hecho', !!it.guardadoId);
+          $('.compacto', sec).innerHTML = compactoEj(it);
+        });
       }
       const montar = (it, i) => {
         const prev = previoAntes(it.ejercicioId, f, it.guardadoId), caja = $(`[data-editor="${i}"]`);
@@ -2386,6 +2416,19 @@ function vistaDia(f) {
         });
       };
       D.items.forEach(montar);
+      // Plegar / desplegar (tocando la flecha, el nombre o la línea compacta)
+      $$('[data-plegar]').forEach(b => b.onclick = () => {
+        const i = +b.dataset.plegar, sec = $(`[data-item="${i}"]`), si = !sec.classList.contains('plegado');
+        sec.classList.toggle('plegado', si);
+        $('.plegar', sec).setAttribute('aria-expanded', !si);
+        plegar(`${f}/${D.items[i].ejercicioId}`, si);
+      });
+      const pt = $('#plegar-todo');
+      if (pt) pt.onclick = () => {
+        const todos = D.items.every((it, i) => $(`[data-item="${i}"]`).classList.contains('plegado'));
+        D.items.forEach((it, i) => { $(`[data-item="${i}"]`).classList.toggle('plegado', !todos); plegar(`${f}/${it.ejercicioId}`, !todos); });
+        pt.textContent = todos ? 'Plegar todos' : 'Desplegar todos';
+      };
       $$('[data-nota-ej]').forEach(inp => inp.oninput = () => { D.items[+inp.dataset.notaEj].nota = inp.value; guardar(); });
       $$('[data-editar-ej]').forEach(b => b.onclick = () => editarEjercicioEnHoja(b.dataset.editarEj, () => render()));
       $$('[data-quitar-ej]').forEach(b => b.onclick = () => {

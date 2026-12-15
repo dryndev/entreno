@@ -647,3 +647,25 @@ a.dia span { font-size: 12px; font-weight: 600; text-transform: none; letter-spa
 .anadir-dia summary::-webkit-details-marker { display: none; }
 .anadir-dia .nota { margin: 12px 0 6px; }
 .dia-vista .periodo b small { display: block; font-size: 13px; font-weight: 600; color: var(--muted); }
+
+/* v39: plegar ejercicios del día */
+.resumen-fila { display: flex; align-items: baseline; gap: 10px; margin: -4px 4px 12px; }
+.resumen-fila .resumen-dia { margin: 0; flex: 1; }
+.enlace-btn { border: 0; background: none; padding: 4px 0; font: inherit; font-size: 13px; font-weight: 600; color: var(--accent); cursor: pointer; white-space: nowrap; }
+.ejer .plegar { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin: -4px -2px -4px -6px; border: 0; background: none; color: var(--muted); cursor: pointer; transform: rotate(90deg); transition: transform .15s; }
+.ejer .plegar svg { width: 18px; height: 18px; }
+.ejer.plegado .plegar { transform: none; }
+.ejer h3 .nom { cursor: pointer; }
+.compacto { display: none; flex-wrap: wrap; gap: 6px; align-items: center; width: 100%; padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; color: var(--text2); }
+.ejer.plegado > :not(h3):not(.compacto):not(.prs) { display: none; }
+.ejer.plegado .compacto { display: flex; }
+.ejer.plegado { gap: 8px; }
+.cmp-n { font-size: 12px; font-weight: 800; color: var(--muted); margin-right: 2px; }
+.cmp-s { font-size: 13px; padding: 3px 8px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); }
+.cmp-s.si { color: var(--pos); border-color: currentColor; font-weight: 700; }
+.sug-plegable summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; font-size: 14px; color: var(--text2); padding: 6px 0; }
+.sug-plegable summary::-webkit-details-marker { display: none; }
+.sug-plegable summary svg { width: 16px; height: 16px; flex: none; }
+.sug-plegable summary::after { content: '›'; margin-left: auto; font-size: 20px; line-height: 1; color: var(--muted); transform: rotate(90deg); transition: transform .15s; }
+.sug-plegable[open] summary::after { transform: rotate(-90deg); }
+.sug-plegable[open] summary { margin-bottom: 8px; }
