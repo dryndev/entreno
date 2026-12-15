@@ -755,12 +755,12 @@ const cabecera = (titulo, { atras, derecha = '' } = {}) => `
   </header>`;
 const NAV = [['', 'Inicio', 'inicio'], ['historial', 'Historial', 'historial'], ['progreso', 'Progreso', 'progreso'], ['peso', 'Peso', 'peso'], ['ejercicios', 'Ejercicios', 'ejercicios']];
 const nav = activa => `<nav class="nav">${NAV.map(([r, t, i]) => `<a href="#/${r}" class="${activa === r ? 'on' : ''}">${I[i]}${t}</a>`).join('')}</nav>`;
-const fab = () => `<a class="fab" href="#/registrar">${I.mas} Registrar</a>`;
+const fab = () => `<a class="fab" href="#/dia/${hoyISO()}">${I.mas} Hoy</a>`;
 const tile = (lab, val, sub = '') => `<div class="card tile"><div class="lab">${lab}</div><div class="val">${val}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>`;
 
 function filaEntreno(e, { conFecha = false } = {}) {
   const ej = ejercicio(e.ejercicioId);
-  return `<a class="fila" href="#/entreno/${e.id}" style="--cat:${colorEj(e.ejercicioId)}">
+  return `<a class="fila" href="#/dia/${e.fecha}" style="--cat:${colorEj(e.ejercicioId)}">
     <i class="punto"></i>
     <div class="cuerpo"><div class="tit">${esc(nomEj(ej))}${pendiente('entrenos', e.id) ? '<span class="pend" title="Pendiente de sincronizar"></span>' : ''}</div>
       <div class="sub">${esc(resumenSeries(e))}${conFecha ? ` · ${fechaCorta(e.fecha)}` : ''}</div>
@@ -917,7 +917,7 @@ function tarjetaHoyToca(h, dias) {
     <p class="sub">Hoy, ${DIAS_SEM[idxDia(h)].toLowerCase()}, toca${todo ? ' · <b>✓ hecho</b>' : hechos.length ? ` · <b>${hechos.length} de ${ejs.length} hechos</b>` : dias.has(h) ? ' · <b>ya has entrenado</b>' : ''}</p>
     <h2>${esc(r.nombre)}</h2>
     <ul>${ejs.map(id => `<li style="--cat:${colorEj(id)}" class="${hechos.includes(id) ? 'hecho' : ''}"><i class="punto"></i>${esc(nomEj(ejercicio(id)))}${hechos.includes(id) ? ' <span class="ok" aria-label="hecho">✓</span>' : ''}</li>`).join('')}</ul>
-    <a class="btn ${todo ? '' : 'primario'} grande ancho" href="#/rutina/${r.id}">${todo ? `Ver o editar «${esc(r.nombre)}»` : hechos.length ? `Seguir con «${esc(r.nombre)}»` : `Empezar «${esc(r.nombre)}»`}</a></section>`;
+    <a class="btn ${todo ? '' : 'primario'} grande ancho" href="#/dia/${h}">${todo ? `Ver o editar «${esc(r.nombre)}»` : hechos.length ? `Seguir con «${esc(r.nombre)}»` : `Empezar «${esc(r.nombre)}»`}</a></section>`;
 }
 function bloquePlan(h, lunes, dias) {
   const pl = plan();
@@ -968,8 +968,6 @@ function vistaInicio() {
   const prsRecientes = entrenos().filter(e => records().prs[e.id]).sort(ordenCron).reverse().slice(0, 5);
   const recientes = entrenos().sort(ordenCron).reverse();
   const ultimosDias = [...new Set(recientes.map(e => e.fecha))].slice(0, 3);
-  const ses = leerLocal('sesion', null);
-  const sesionAbierta = ses && sesionEmpezada(ses) && S.rutinas[ses.rutinaId] && !S.rutinas[ses.rutinaId].borrado ? S.rutinas[ses.rutinaId] : null;
   const cal = bloqueCal(CI);
   const html = `
     ${cabecera('Entreno', { derecha: `<a class="icon-btn" href="#/ajustes" aria-label="Ajustes">${I.ajustes}</a>` })}
@@ -979,9 +977,8 @@ function vistaInicio() {
       ${!CONFIG?.url ? `<div class="aviso"><b>Sin hoja.</b> Los datos se guardan solo en este móvil. <a href="#/ajustes">Copia de seguridad o conectar hoja</a>
         ${!categorias().length ? `<br><button class="btn peq" type="button" id="sembrar" style="margin-top:10px">Crear ejercicios de ejemplo</button>` : ''}</div>`
         : estadoSync === 'error' ? `<div class="aviso"><b>No se puede conectar con la hoja.</b> No pasa nada: todo se guarda en este móvil y se subirá cuando vuelva a funcionar. <a href="#/ajustes">Ver ajustes</a></div>` : ''}
-      ${sesionAbierta ? `<a class="aviso" style="display:block;border-style:solid;border-color:var(--accent)" href="#/rutina/${sesionAbierta.id}"><b>Tienes «${esc(sesionAbierta.nombre)}» a medias.</b> <span style="color:var(--accent);font-weight:600">Continuar →</span></a>` : ''}
       ${tarjetaHoyToca(h, dias)}
-      <a class="btn ${rutinaDelDia(h) ? '' : 'primario'} grande ancho" href="#/registrar">${I.mas} Registrar entreno</a>
+      <a class="btn ${rutinaDelDia(h) ? '' : 'primario'} grande ancho" href="#/dia/${h}">${I.mas} Apuntar el entreno de hoy</a>
       ${rutinas().length ? `<h2 class="sec">Empezar rutina <a href="#/ejercicios">Editar</a></h2>
         <div class="chips">${rutinas().map(r => `<a class="chip" href="#/rutina/${r.id}">${I.lista}${esc(r.nombre)}</a>`).join('')}</div>`
         : `<p class="nota" style="margin-top:10px;text-align:center">¿Siempre haces lo mismo? <a href="#/rutina-editar/nueva" style="color:var(--accent);font-weight:600">Crea una rutina</a></p>`}
@@ -1363,7 +1360,7 @@ function editorSeries(el, est, alCambiar = () => {}) {
             ${stepper('r', i, valorInput(s.r), p ? valorInput(p.r) : '10', 'Reps')}
             <span class="x">×</span>
             ${(tabla ? (v, ph, et) => stepperPesos(i, s, ph, et, tabla) : (v, ph, et) => stepper('kg', i, v, ph, et))(valorInput(s.kg), c ? (p && p.kg ? aInputNum(p.kg) : '+0') : p && p.kg ? aInputNum(p.kg) : '—', c ? 'Kg extra' : 'Kg')}
-            <button type="button" class="check" data-hecha="${i}" aria-pressed="${!!s.hecha}" aria-label="Serie ${i + 1} hecha: empezar descanso">${I.check}</button>
+            <button type="button" class="check" data-hecha="${i}" aria-pressed="${!!s.hecha}" aria-label="Serie ${i + 1} hecha: empezar descanso" ${est.soloPlan ? 'disabled title="Se podrá marcar ese día"' : ''}>${I.check}</button>
             <button type="button" class="grip" data-num="${i}" tabindex="-1" aria-hidden="true">${I.desliza}</button>
           </div></div>
         ${abierto === i ? `<div class="rir-sel" role="group" aria-label="Serie ${i + 1}: ¿al fallo o cuántas guardaste?">
@@ -1528,6 +1525,7 @@ function editorSeries(el, est, alCambiar = () => {}) {
     if (b.dataset.paso) { if (ev.detail === 0) paso(b.dataset.paso, +b.dataset.i, +b.dataset.d); return; }   // con teclado
     if (b.dataset.num) { const i = +b.dataset.num; deslizar(deslizada === i ? -1 : i); return; }
     if (b.dataset.hecha) {
+      if (est.soloPlan) return;
       const i = +b.dataset.hecha, s = est.series[i], p = pista(i);
       s.hecha = !s.hecha;
       if (s.hecha) {
@@ -1537,7 +1535,7 @@ function editorSeries(el, est, alCambiar = () => {}) {
           if (s.c === undefined && p.c !== undefined) s.c = p.c;   // misma casilla PC que la última vez
         }
         if (s.rir == null) s.rir = rirDe(s, i);   // se queda con lo que se veía aunque luego cambies el de por defecto
-        Descanso.empezar(est.descanso?.());
+        if ((est.fecha?.() || hoyISO()) === hoyISO()) Descanso.empezar(est.descanso?.());
         recordEnVivo(est);
       }
     } else if (b.dataset.rir) {
@@ -2216,62 +2214,213 @@ function vistaHistorial() {
   };
 }
 
-/* ---------- Un día del historial: todo lo que hiciste, y añadir o quitar ---------- */
-function vistaDia(f) {
+/* ---------- El día: una sola vista para ver, apuntar y planear ----------
+ * Todo lo de un día en un sitio: lo que hiciste (series marcadas ✓), lo que toca según el plan y lo que añadas.
+ * Se guarda al momento: marcar ✓ guarda la serie; desmarcarla la quita, como si no la hubieras hecho.
+ * Lo que aún no está marcado (lo planeado, los días futuros) se guarda solo en este móvil (entreno.dias). */
+const diasLocal = () => leerLocal('dias', {}) || {};
+const CAMPOS_SERIE = ['r', 'kg', 'c', 'rir', 'hecha', 'pre', 'editada', 'aMano'];
+const limpiaSerie = x => Object.fromEntries(CAMPOS_SERIE.filter(k => x[k] !== undefined).map(k => [k, x[k]]));
+/** La última vez antes de ese día (para un día futuro: lo último que has hecho) */
+function previoAntes(id, f, excluir) {
   const hoy = hoyISO();
-  const lista = entrenos().filter(e => e.fecha === f).sort((a, b) => a.creado.localeCompare(b.creado));
-  const met = lista.map(metricas);
-  const nPR = lista.filter(e => records().prs[e.id]).length;
-  const vol = met.reduce((a, m) => a + m.vol, 0);
-  // Lo que toca ese día según el plan (y lo que falta si ya hiciste parte)
+  return entrenosDe(id).filter(e => e.id !== excluir && (e.fecha < f || (f > hoy && e.fecha <= hoy))).at(-1) || null;
+}
+function itemNuevo(id, f) {
+  const prev = previoAntes(id, f);
+  return { ejercicioId: id, guardadoId: null, nota: '', series: prev ? prev.series.map(x => ({ r: x.r, kg: x.kg, c: x.c, hecha: false, pre: true })) : [{ r: '', kg: '', hecha: false }] };
+}
+const itemDeGuardado = e => ({ ejercicioId: e.ejercicioId, guardadoId: e.id, nota: e.nota || '', firma: JSON.stringify(e.series),
+  series: e.series.map(x => ({ r: x.r, kg: x.kg, c: x.c, rir: x.rir, hecha: true })) });
+/** Un ejercicio planeado que no has tocado: no hace falta guardarlo (se vuelve a sacar del plan) */
+const sinTocar = it => !it.guardadoId && !(it.nota || '').trim() && it.series.every(x => !x.hecha && !x.editada && (x.pre || !String(x.r ?? '').trim()));
+
+/** Lo de un día: lo guardado + lo apuntado en este móvil + lo que toca según el plan */
+function modeloDia(f) {
+  const hoy = hoyISO(), D0 = diasLocal()[f] || {};
+  const D = { items: [], quitados: D0.quitados || [] };
+  const guardados = entrenos().filter(e => e.fecha === f).sort((a, b) => a.creado.localeCompare(b.creado));
+  const usados = new Set();
+  for (const it of D0.items || []) {
+    if (!S.ejercicios[it.ejercicioId] || S.ejercicios[it.ejercicioId].borrado) continue;
+    const e = it.guardadoId ? S.entrenos[it.guardadoId] : null;
+    if (it.guardadoId && (!e || e.borrado || e.fecha !== f)) {
+      // Lo guardado ya no está (borrado en otro sitio): quedan las series sin marcar
+      const pend = it.series.filter(x => !x.hecha);
+      if (pend.length) D.items.push({ ...it, guardadoId: null, firma: null, series: pend });
+      continue;
+    }
+    if (e) {
+      usados.add(e.id);
+      // Si cambió en otro sitio (otro móvil, la hoja), manda lo guardado
+      if (it.firma !== JSON.stringify(e.series)) { const b = itemDeGuardado(e); b.series.push(...it.series.filter(x => !x.hecha)); D.items.push(b); }
+      else D.items.push({ ...it, nota: e.nota || '' });
+      continue;
+    }
+    D.items.push(it);
+  }
+  for (const e of guardados) if (!usados.has(e.id)) D.items.push(itemDeGuardado(e));
   const r = rutinaDelDia(f);
-  const ejsPlan = r ? r.ejercicios.filter(id => S.ejercicios[id] && !S.ejercicios[id].borrado) : [];
-  const hechos = new Set(lista.map(e => e.ejercicioId)), faltan = ejsPlan.filter(id => !hechos.has(id));
-  const filaPlan = id => {
-    const prev = entrenosDe(id).filter(e => e.fecha < f || (f > hoy && e.fecha <= hoy)).at(-1);
-    return `<div class="fila" style="--cat:${colorEj(id)}"><i class="punto"></i>
-      <div class="cuerpo"><div class="tit">${esc(nomEj(ejercicio(id)))}</div><div class="sub">${prev ? `Última vez: ${esc(resumenSeries(prev))}` : 'Primera vez'}</div></div></div>`;
-  };
-  const toca = !r ? '' : !lista.length ? `<h2 class="sec">${f < hoy ? 'Tocaba' : f === hoy ? 'Hoy toca' : 'Toca'} «${esc(r.nombre)}»</h2>
-      <div class="card plan-lista">${ejsPlan.map(filaPlan).join('')}</div>
-      ${f === hoy ? `<a class="btn primario grande ancho" href="#/rutina/${r.id}">Empezar «${esc(r.nombre)}»</a>` : ''}`
-    : faltan.length && f >= hoy ? `<h2 class="sec">Falta de «${esc(r.nombre)}»</h2>
-      <div class="card plan-lista">${faltan.map(filaPlan).join('')}</div>
-      ${f === hoy ? `<a class="btn primario grande ancho" href="#/rutina/${r.id}">Seguir con «${esc(r.nombre)}»</a>` : ''}` : '';
+  if (r && (f >= hoy || !guardados.length)) for (const id of r.ejercicios) {
+    if (!S.ejercicios[id] || S.ejercicios[id].borrado || D.quitados.includes(id) || D.items.some(it => it.ejercicioId === id)) continue;
+    D.items.push(itemNuevo(id, f));
+  }
+  return D;
+}
+/** Guarda lo marcado (crea, actualiza o borra registros) y lo demás en este móvil. Devuelve cuántos tienen errores. */
+function persistirDia(f, D) {
+  let errores = 0;
+  if (f <= hoyISO()) for (const it of D.items) {
+    const corp = !!ejercicio(it.ejercicioId).corporal;
+    const res = limpiarSeries(it.series.filter(x => x.hecha), false, corp, x => x.rir ?? 0);
+    if (res.error) { errores++; continue; }
+    const e = it.guardadoId && S.entrenos[it.guardadoId] && !S.entrenos[it.guardadoId].borrado ? S.entrenos[it.guardadoId] : null;
+    if (!res.series.length) { if (e) marcar('entrenos', { ...e, borrado: true }); it.guardadoId = null; it.firma = null; continue; }
+    if (e) {
+      if (JSON.stringify(res.series) !== JSON.stringify(e.series) || (it.nota || '') !== (e.nota || '')) marcar('entrenos', { ...e, series: res.series, nota: it.nota || '' });
+    } else {
+      const reg = { id: uid(), ejercicioId: it.ejercicioId, fecha: f, series: res.series, nota: it.nota || '', creado: ahora(), borrado: false };
+      marcar('entrenos', reg);
+      it.guardadoId = reg.id;
+    }
+    it.firma = JSON.stringify(S.entrenos[it.guardadoId].series);
+  }
+  const m = diasLocal(), items = D.items.filter(it => !sinTocar(it));
+  if (items.length || D.quitados.length) {
+    m[f] = { quitados: D.quitados, items: items.map(it => ({ ejercicioId: it.ejercicioId, guardadoId: it.guardadoId || null, nota: it.nota || '', firma: it.firma || null, series: it.series.map(limpiaSerie) })) };
+  } else delete m[f];
+  const lim = masDias(hoyISO(), -60);
+  for (const k of Object.keys(m)) if (k < lim) delete m[k];
+  guardarLocal('dias', m);
+  return errores;
+}
+/** «Hoy», «Ayer», «Mañana», «Hace 3 días», «Dentro de 3 días» */
+function relativoDia(f) {
+  const n = diasEntre(hoyISO(), f);
+  return n === 0 ? 'Hoy' : n === -1 ? 'Ayer' : n === 1 ? 'Mañana' : n < 0 ? `Hace ${-n} días` : `Dentro de ${n} días`;
+}
+/** «14 de diciembre» (con el año si no es este) */
+function tituloDia(f) {
+  const d = deISO(f);
+  return `${d.getDate()} de ${MESES[d.getMonth()]}${d.getFullYear() !== new Date().getFullYear() ? ` de ${d.getFullYear()}` : ''}`;
+}
+/** Añade los ejercicios de una rutina al día (los que no estén ya) */
+function anadirRutinaAlDia(f, D, rut) {
+  for (const id of rut.ejercicios) {
+    if (!S.ejercicios[id] || S.ejercicios[id].borrado || D.items.some(it => it.ejercicioId === id)) continue;
+    D.items.push(itemNuevo(id, f));
+    D.quitados = D.quitados.filter(x => x !== id);
+  }
+}
+
+function vistaDia(f) {
+  const hoy = hoyISO(), futuro = f > hoy;
+  const D = modeloDia(f);
+  const r = rutinaDelDia(f);
+  const nombre = id => esc(nomEj(ejercicio(id)));
   const html = `
-    ${cabecera('Día', { atras: volverDia })}
-    <main class="wrap">
+    ${cabecera(tituloDia(f), { atras: volverDia })}
+    <main class="wrap dia-vista">
       <div class="periodo">
         <a class="icon-btn" href="#/dia/${masDias(f, -1)}" aria-label="Día anterior">${I.izq}</a>
-        <b>${esc(etiquetaDia(f))}</b>
+        <b>${DIAS_SEM[idxDia(f)]} · ${relativoDia(f).toLowerCase()}${r ? `<small>Plan: «${esc(r.nombre)}»</small>` : ''}</b>
         <a class="icon-btn" href="#/dia/${masDias(f, 1)}" aria-label="Día siguiente">${I.der}</a>
       </div>
-      ${lista.length ? `<div class="tiles">
-        ${tile('Ejercicios', lista.length)}
-        ${tile('Series', met.reduce((a, m) => a + m.series, 0))}
-        ${vol ? tile('Volumen', fmtVol(vol)) : tile('Reps', met.reduce((a, m) => a + m.reps, 0))}
-        ${nPR ? tile('Récords', nPR) : ''}
-      </div>
-      <h2 class="sec">Hecho${r && !faltan.length ? ` · «${esc(r.nombre)}» completa` : ''}</h2>
-      <div class="card dia-lista">${lista.map(e => `<div class="fila-dia"><span class="tick" aria-label="Hecho">✓</span>${filaEntreno(e)}
-        <button class="icon-btn quitar" type="button" data-quitar="${e.id}" aria-label="Quitar ${esc(nomEj(ejercicio(e.ejercicioId)))} de este día">${I.papelera}</button></div>`).join('')}</div>
-      <p class="nota">Toca un ejercicio para ver o cambiar sus series; la papelera lo quita de este día.</p>`
-      : r ? '' : `<div class="vacio">${plan().some(Boolean) ? 'Descanso: este día no toca nada.' : f > hoy ? 'Este día aún no ha llegado.' : 'No hay nada apuntado este día.'}</div>`}
-      ${toca}
-      ${f <= hoy ? `<a class="btn ${toca.includes('btn primario') ? '' : 'primario'} grande ancho" href="#/registrar/${f}">${I.mas} Añadir ejercicio a este día</a>`
-        : '<p class="nota">Es un día que aún no ha llegado: podrás apuntarlo ese día.</p>'}
+      <p class="nota resumen-dia" id="resumen-dia"></p>
+      ${futuro ? '<div class="aviso">Día por venir: apunta lo que vas a hacer. Las series se podrán marcar ✓ ese día.</div>' : ''}
+      ${D.items.some(it => !it.guardadoId && sugerencia(it.ejercicioId, previoAntes(it.ejercicioId, f))) ? `<button class="btn ancho" type="button" id="rellenar-todo">${I.progreso} Rellenar lo pendiente con lo que toca</button>` : ''}
+      ${D.items.map((it, i) => {
+        const prev = previoAntes(it.ejercicioId, f, it.guardadoId), prs = it.guardadoId && records().prs[it.guardadoId];
+        return `<section class="card pad ejer ${it.guardadoId ? 'ya-hecho' : ''}" data-item="${i}" style="--cat:${colorEj(it.ejercicioId)}">
+          <h3><span class="ok-ej" aria-label="Guardado">✓</span><i class="punto"></i><span class="nom">${nombre(it.ejercicioId)}</span>
+            <button class="icon-btn editar-ej" type="button" data-editar-ej="${it.ejercicioId}" aria-label="Editar ${nombre(it.ejercicioId)}">${I.lapiz}</button>
+            <button class="icon-btn editar-ej" type="button" data-quitar-ej="${i}" aria-label="Quitar ${nombre(it.ejercicioId)} de este día">${I.papelera}</button></h3>
+          ${prs ? `<div class="prs">${badgesPR(it.guardadoId)}</div>` : ''}
+          <p class="nota" style="padding:0">${prev ? `Última vez (${fechaCorta(prev.fecha)}): <b>${esc(resumenSeries(prev))}</b>` : 'Primera vez con este ejercicio'} · descanso ${fmtSeg(descansoDe(it.ejercicioId))}</p>
+          ${it.guardadoId ? '' : htmlSugerencia(it.ejercicioId, prev)}
+          <div data-editor="${i}"></div>
+          <input class="nota-ej" data-nota-ej="${i}" maxlength="200" value="${esc(it.nota || '')}" placeholder="Nota (opcional): sensaciones, técnica…" aria-label="Nota de ${nombre(it.ejercicioId)}">
+        </section>`;
+      }).join('') || `<div class="vacio">${r ? '' : plan().some(Boolean) ? 'Descanso: este día no toca nada.<br>' : ''}Añade lo que hayas hecho o vayas a hacer.</div>`}
+      <details class="card pad anadir-dia" ${D.items.length ? '' : 'open'}>
+        <summary>${I.mas} Añadir ejercicio</summary>
+        ${rutinas().length ? `<p class="nota">Una rutina entera</p><div class="chips">${rutinas().map(x => `<button type="button" class="chip" data-anade-rut="${x.id}">${I.lista}${esc(x.nombre)}</button>`).join('')}</div>` : ''}
+        ${categorias().map(c => {
+          const libres = ejercicios(c.id).filter(x => !D.items.some(it => it.ejercicioId === x.id));
+          return libres.length ? `<p class="nota">${esc(c.nombre)}</p><div class="chips">${libres.map(x => `<button type="button" class="chip" data-anade-ej="${x.id}" style="--cat:${colorCat(c)}"><i class="punto"></i>${esc(nomCorto(x))}</button>`).join('')}</div>` : '';
+        }).join('')}
+        <a class="btn peq" href="#/ejercicio/nuevo" style="margin-top:10px">${I.mas} Crear ejercicio nuevo</a>
+      </details>
+      <p class="nota">Toca ✓ en cada serie al hacerla: se guarda al momento (y empieza el descanso si es hoy). Si la desmarcas, se quita, como si no la hubieras hecho. Desliza una serie a la izquierda para fallo/recámara o borrarla.</p>
+      <button class="btn ancho" type="button" id="ver-resumen" hidden>Ver resumen del día</button>
     </main>
     ${nav(volverDia.startsWith('#/historial') ? 'historial' : '')}`;
   return {
     html,
+    formulario: true,
     bind() {
-      $$('[data-quitar]').forEach(b => b.onclick = () => {
-        const e = S.entrenos[b.dataset.quitar];
-        if (!e || !confirm(`¿Quitar ${nomEj(ejercicio(e.ejercicioId))} (${resumenSeries(e)}) de este día?`)) return;
-        marcar('entrenos', { ...e, borrado: true });
-        toast('Quitado de este día');
-        render();
+      const guardar = () => { persistirDia(f, D); pintarEstado(); };
+      function pintarEstado() {
+        const l = entrenos().filter(e => e.fecha === f), met = l.map(metricas);
+        const vol = met.reduce((a, m) => a + m.vol, 0), nPR = l.filter(e => records().prs[e.id]).length;
+        const ser = met.reduce((a, m) => a + m.series, 0);
+        $('#resumen-dia').innerHTML = l.length ? `Hecho: <b>${l.length}</b> ejercicio${l.length > 1 ? 's' : ''} · <b>${ser}</b> serie${ser > 1 ? 's' : ''}${vol ? ` · <b>${fmtVol(vol)}</b>` : ''}${nPR ? ` · <b>${nPR}</b> con récord` : ''}`
+          : futuro ? '' : 'Aún no hay nada marcado como hecho.';
+        $('#ver-resumen').hidden = !l.length;
+        D.items.forEach((it, i) => $(`[data-item="${i}"]`)?.classList.toggle('ya-hecho', !!it.guardadoId));
+      }
+      const montar = (it, i) => {
+        const prev = previoAntes(it.ejercicioId, f, it.guardadoId), caja = $(`[data-editor="${i}"]`);
+        Object.assign(it, {
+          previas: prev ? prev.series : null, descanso: () => descansoDe(it.ejercicioId),
+          corporal: () => !!ejercicio(it.ejercicioId).corporal, fecha: () => f, ejId: () => it.ejercicioId, soloPlan: futuro,
+        });
+        Object.defineProperty(it, 'excluirId', { get: () => it.guardadoId, configurable: true });
+        editorSeries(caja, it, guardar);
+        const sec = caja.parentElement, btn = $('[data-aplicar-sug]', sec);
+        if (btn) btn.onclick = () => { aplicarSugerencia(it, it.ejercicioId, prev); editorSeries(caja, it, guardar); guardar(); toast('Sugerencia aplicada'); };
+        $$('[data-mejora]', sec).forEach(m => m.onclick = () => {
+          const t = aplicarMejora(it, it.ejercicioId, prev, m.dataset.mejora);
+          guardar(); toast(t);
+          if (m.dataset.mejora === 'descanso') render(); else { editorSeries(caja, it, guardar); m.closest('.sug-mejora')?.remove(); }
+        });
+      };
+      D.items.forEach(montar);
+      $$('[data-nota-ej]').forEach(inp => inp.oninput = () => { D.items[+inp.dataset.notaEj].nota = inp.value; guardar(); });
+      $$('[data-editar-ej]').forEach(b => b.onclick = () => editarEjercicioEnHoja(b.dataset.editarEj, () => render()));
+      $$('[data-quitar-ej]').forEach(b => b.onclick = () => {
+        const i = +b.dataset.quitarEj, it = D.items[i];
+        if (it.guardadoId && !confirm(`¿Quitar ${nomEj(ejercicio(it.ejercicioId))} de este día? Se borran sus series guardadas.`)) return;
+        const e = it.guardadoId && S.entrenos[it.guardadoId];
+        if (e && !e.borrado) marcar('entrenos', { ...e, borrado: true });
+        if (!D.quitados.includes(it.ejercicioId)) D.quitados.push(it.ejercicioId);
+        D.items.splice(i, 1);
+        persistirDia(f, D); toast('Quitado de este día'); render();
       });
+      $$('[data-anade-ej]').forEach(b => b.onclick = () => {
+        const id = b.dataset.anadeEj;
+        D.items.push(itemNuevo(id, f));
+        D.quitados = D.quitados.filter(x => x !== id);
+        const it = D.items.at(-1); it.series.forEach(x => { x.editada = true; });   // que se quede aunque no lo toques
+        persistirDia(f, D); render();
+        $$('[data-item]').at(-1)?.scrollIntoView({ block: 'start' });
+      });
+      $$('[data-anade-rut]').forEach(b => b.onclick = () => {
+        const n0 = D.items.length;
+        anadirRutinaAlDia(f, D, S.rutinas[b.dataset.anadeRut]);
+        D.items.slice(n0).forEach(it => it.series.forEach(x => { x.editada = true; }));
+        persistirDia(f, D); render();
+        if (D.items.length > n0) $(`[data-item="${n0}"]`)?.scrollIntoView({ block: 'start' }); else toast('Ya estaban todos');
+      });
+      const todo = $('#rellenar-todo');
+      if (todo) todo.onclick = () => {
+        let n = 0;
+        D.items.forEach((it, i) => { if (!it.guardadoId && aplicarSugerencia(it, it.ejercicioId, previoAntes(it.ejercicioId, f))) { n++; editorSeries($(`[data-editor="${i}"]`), it, guardar); } });
+        guardar(); toast(`Rellenados ${n} ejercicio${n === 1 ? '' : 's'}`);
+      };
+      $('#ver-resumen').onclick = () => mostrarResumen({ titulo: 'Resumen del día', sub: mayus(fechaLarga(f)), regs: entrenos().filter(e => e.fecha === f) });
+      if (f <= hoy && D.items.some(it => it.series.some(x => x.hecha) && !it.guardadoId)) persistirDia(f, D);   // lo marcado y aún sin guardar (de antes)
+      pintarEstado();
     },
   };
 }
@@ -3409,23 +3558,39 @@ function vistaAjustes() {
   };
 }
 
+/* La sesión de rutina de antes (v37 y anteriores) pasa a ser lo apuntado de su día */
+function migrarSesion() {
+  const ses = leerLocal('sesion', null);
+  if (!ses) return;
+  guardarLocal('sesion', null);
+  if (!ses.fecha || !ses.items?.length) return;
+  const m = diasLocal(), d = m[ses.fecha] || { items: [], quitados: [] };
+  for (const it of ses.items) {
+    if (d.items.some(x => x.ejercicioId === it.ejercicioId)) continue;
+    d.items.push({ ejercicioId: it.ejercicioId, guardadoId: it.guardadoId || null, nota: '', firma: null, series: (it.series || []).map(limpiaSerie) });
+  }
+  m[ses.fecha] = d;
+  guardarLocal('dias', m);
+}
+
 /* ---------- Router ---------- */
 let vistaActual = {};
 function render() {
   const p = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
-  if (p[0] === 'dia' && hashAnterior && !/^#\/(dia|registrar|entreno|rutina)\b/.test(hashAnterior)) volverDia = hashAnterior;
+  migrarSesion();
+  if (p[0] === 'dia' && hashAnterior && !/^#\/(dia|registrar|entreno|rutina|ejercicio)\b/.test(hashAnterior)) volverDia = hashAnterior;
   hashAnterior = location.hash || '#/';
   let v;
   switch (p[0]) {
     case undefined: v = vistaInicio(); break;
-    case 'registrar': v = vistaRegistrar(null, /^\d{4}-\d{2}-\d{2}$/.test(p[1] || '') ? p[1] : null); break;
+    case 'registrar': location.replace(`#/dia/${/^\d{4}-\d{2}-\d{2}$/.test(p[1] || '') ? p[1] : hoyISO()}`); return;
     case 'dia':
       if (!/^\d{4}-\d{2}-\d{2}$/.test(p[1] || '')) { location.replace('#/historial'); return; }
       v = vistaDia(p[1]); break;
     case 'entreno': {
       const e = S.entrenos[p[1]];
       if (!e || e.borrado) { location.replace('#/historial'); return; }
-      v = vistaRegistrar(e); break;
+      location.replace(`#/dia/${e.fecha}`); return;
     }
     case 'historial': v = vistaHistorial(); break;
     case 'progreso': v = vistaProgreso(p[1], p[2]); break;
@@ -3439,7 +3604,12 @@ function render() {
     case 'rutina': {
       const r = S.rutinas[p[1]];
       if (!r || r.borrado || r.id === PLAN_ID) { location.replace('#/'); return; }
-      v = vistaSesion(r); break;
+      // Empezar una rutina = añadir sus ejercicios a hoy
+      const h = hoyISO(), D = modeloDia(h);
+      anadirRutinaAlDia(h, D, r);
+      D.items.forEach(it => { if (r.ejercicios.includes(it.ejercicioId) && !it.guardadoId) it.series.forEach(x => { x.editada = true; }); });
+      persistirDia(h, D);
+      location.replace(`#/dia/${h}`); return;
     }
     case 'rutina-editar': if (p[1] === PLAN_ID) { location.replace('#/plan'); return; } v = vistaFormRutina(p[1] === 'nueva' ? null : S.rutinas[p[1]]); break;
     case 'plan': v = vistaPlan(); break;

@@ -630,3 +630,20 @@ a.dia span { font-size: 12px; font-weight: 600; text-transform: none; letter-spa
 .fila-dia .tick { flex: none; display: grid; place-items: center; width: 22px; height: 22px; margin-left: 12px; border-radius: 50%; background: var(--pos); color: #fff; font-size: 13px; font-weight: 800; }
 .fila-dia .tick + .fila { padding-left: 10px; }
 .plan-lista + .btn, .plan-lista + .nota, .dia-lista + .nota + .btn { margin-top: 12px; }
+
+/* v38: el día es la vista de entreno */
+.dia-vista .periodo b { text-align: center; }
+.resumen-dia { margin: -4px 4px 12px; }
+.dia-vista .ejer { margin-bottom: 12px; }
+.ejer h3 .nom { flex: 1; min-width: 0; }
+.ejer .ok-ej { display: none; flex: none; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--pos); color: #fff; font-size: 13px; font-weight: 800; }
+.ejer.ya-hecho .ok-ej { display: grid; }
+.ejer.ya-hecho .punto { display: none; }
+.ejer.ya-hecho { box-shadow: inset 3px 0 0 var(--pos), var(--shadow); }
+.nota-ej { width: 100%; }
+.check:disabled { opacity: .3; cursor: not-allowed; }
+.anadir-dia { margin: 4px 0 12px; }
+.anadir-dia summary { cursor: pointer; font-weight: 700; display: flex; align-items: center; gap: 8px; list-style: none; }
+.anadir-dia summary::-webkit-details-marker { display: none; }
+.anadir-dia .nota { margin: 12px 0 6px; }
+.dia-vista .periodo b small { display: block; font-size: 13px; font-weight: 600; color: var(--muted); }
