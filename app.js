@@ -1408,7 +1408,7 @@ function editorSeries(el, est, alCambiar = () => {}) {
     const ops = v != null && !tabla.includes(v) ? [...tabla, v].sort((a, b) => a - b) : tabla;
     return `<div class="stp">
       <button type="button" data-paso="kg" data-i="${i}" data-d="-1" aria-label="${etiqueta} serie ${i + 1}: peso anterior">−</button>
-      <select data-kg="${i}" class="${v == null ? 'vacio' : ''}" aria-label="${etiqueta} serie ${i + 1}"><option value="__otro">Otro peso…</option><option value="" ${v == null ? 'selected' : ''}>${ph}</option>${ops.map(w => `<option value="${valorInput(w)}" ${v === w ? 'selected' : ''}>${valorInput(w)}</option>`).join('')}</select>
+      <select data-kg="${i}" class="${v == null ? 'vacio' : ''}" aria-label="${etiqueta} serie ${i + 1}"><option value="__otro">Otro peso…</option><option value="" hidden ${v == null ? 'selected' : ''}>${ph}</option>${ops.map(w => `<option value="${valorInput(w)}" ${v === w ? 'selected' : ''}>${valorInput(w)}</option>`).join('')}</select>
       <button type="button" data-paso="kg" data-i="${i}" data-d="1" aria-label="${etiqueta} serie ${i + 1}: peso siguiente">+</button></div>`;
   };
   function pintar() {
@@ -2414,6 +2414,12 @@ function modeloDia(f) {
     if (!S.ejercicios[id] || S.ejercicios[id].borrado || D.quitados.includes(id) || D.items.some(it => it.ejercicioId === id)) continue;
     D.items.push(itemNuevo(id, f));
   }
+  if (D0.orden?.length) {
+    // El orden que elegiste arrastrando; lo nuevo (no estaba al ordenar) va al final
+    const pos = id => { const k = D0.orden.indexOf(id); return k < 0 ? 1e9 : k; };
+    D.items.sort((a, b) => pos(a.ejercicioId) - pos(b.ejercicioId));
+    D.orden = D0.orden;
+  }
   return D;
 }
 /** Guarda lo marcado (crea, actualiza o borra registros) y lo demás en este móvil. Devuelve cuántos tienen errores. */
@@ -2435,8 +2441,8 @@ function persistirDia(f, D) {
     it.firma = JSON.stringify(S.entrenos[it.guardadoId].series);
   }
   const m = diasLocal(), items = D.items.filter(it => !sinTocar(it));
-  if (items.length || D.quitados.length) {
-    m[f] = { quitados: D.quitados, items: items.map(it => ({ ejercicioId: it.ejercicioId, guardadoId: it.guardadoId || null, nota: it.nota || '', firma: it.firma || null, series: it.series.map(limpiaSerie) })) };
+  if (items.length || D.quitados.length || D.orden?.length) {
+    m[f] = { quitados: D.quitados, ...(D.orden?.length ? { orden: D.orden } : {}), items: items.map(it => ({ ejercicioId: it.ejercicioId, guardadoId: it.guardadoId || null, nota: it.nota || '', firma: it.firma || null, series: it.series.map(limpiaSerie) })) };
   } else delete m[f];
   const lim = masDias(hoyISO(), -60);
   for (const k of Object.keys(m)) if (k < lim) delete m[k];
@@ -2483,6 +2489,76 @@ function anadirRutinaAlDia(f, D, rut) {
   }
 }
 
+/** Reordenar los ejercicios del día: mantén pulsado uno (la cabecera o la línea compacta) y arrástralo.
+ * Mientras arrastras, todos se ven plegados para que quepan; al soltar vuelven como estaban. */
+function reordenarPulsando(cont, alSoltar) {
+  const ASA = '.ejer h3, .ejer .compacto';
+  let g = null, tragarClick = false;
+  const parar = () => { clearTimeout(g?.t); cancelAnimationFrame(g?.raf); };
+  const mitad = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+  cont.addEventListener('contextmenu', ev => { if (ev.target.closest(ASA)) ev.preventDefault(); });
+  cont.addEventListener('click', ev => { if (tragarClick) { ev.preventDefault(); ev.stopPropagation(); tragarClick = false; } }, true);
+  cont.addEventListener('pointerdown', ev => {
+    if (g || ev.button > 0) return;
+    const asa = ev.target.closest(ASA);
+    if (!asa || ev.target.closest('.icon-btn')) return;
+    g = { sec: asa.closest('[data-item]'), id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, y: ev.clientY, activo: false };
+    g.t = setTimeout(activar, 420);
+  });
+  function activar() {
+    const sec = g.sec, antes = sec.getBoundingClientRect().top;
+    cont.classList.add('reordenando');
+    scrollBy(0, sec.getBoundingClientRect().top - antes);   // que el ejercicio siga bajo el dedo
+    sec.classList.add('arrastrando');
+    try { sec.setPointerCapture(g.id); } catch { /* sin captura también va */ }
+    navigator.vibrate?.(25);
+    Object.assign(g, { activo: true, yA: g.y, ty: 0, top0: sec.getBoundingClientRect().top });
+    const paso = () => {   // cerca de los bordes, la pantalla se desplaza sola
+      const arriba = 90, abajo = innerHeight - 140;
+      const v = g.y < arriba ? -(arriba - g.y) / 5 : g.y > abajo ? (g.y - abajo) / 5 : 0;
+      if (v) { scrollBy(0, v); mover(); }
+      g.raf = requestAnimationFrame(paso);
+    };
+    g.raf = requestAnimationFrame(paso);
+  }
+  function mover() {
+    const sec = g.sec, otros = $$('[data-item]', cont).filter(x => x !== sec);
+    const antes = otros.filter(o => o.compareDocumentPosition(sec) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const despues = otros.filter(o => !antes.includes(o));
+    const sube = antes.find(o => g.y < mitad(o));
+    if (sube) sube.before(sec);
+    else { const baja = despues.filter(o => g.y > mitad(o)).at(-1); if (baja) baja.after(sec); }
+    const natural = sec.getBoundingClientRect().top - g.ty;
+    g.ty = g.top0 + (g.y - g.yA) - natural;
+    sec.style.transform = `translateY(${g.ty}px)`;
+  }
+  cont.addEventListener('pointermove', ev => {
+    if (!g || ev.pointerId !== g.id) return;
+    g.y = ev.clientY;
+    if (!g.activo) { if (Math.hypot(ev.clientX - g.x0, ev.clientY - g.y0) > 10) { parar(); g = null; } return; }
+    ev.preventDefault();
+    mover();
+  });
+  // En el móvil, que el dedo arrastre el ejercicio y no la página
+  cont.addEventListener('touchmove', ev => { if (g?.activo) ev.preventDefault(); }, { passive: false });
+  const soltar = ev => {
+    if (!g || ev.pointerId !== g.id) return;
+    parar();
+    const { sec, activo } = g;
+    g = null;
+    if (!activo) return;
+    tragarClick = true; setTimeout(() => { tragarClick = false; }, 350);
+    sec.style.transform = '';
+    sec.classList.remove('arrastrando');
+    const t = sec.getBoundingClientRect().top;
+    cont.classList.remove('reordenando');
+    scrollBy(0, sec.getBoundingClientRect().top - t);
+    alSoltar($$('[data-item]', cont).map(x => +x.dataset.item));
+  };
+  cont.addEventListener('pointerup', soltar);
+  cont.addEventListener('pointercancel', soltar);
+}
+
 function vistaDia(f) {
   const hoy = hoyISO(), futuro = f > hoy;
   const D = modeloDia(f);
@@ -2525,7 +2601,7 @@ function vistaDia(f) {
         }).join('')}
         <a class="btn peq" href="#/ejercicio/nuevo" style="margin-top:10px">${I.mas} Crear ejercicio nuevo</a>
       </details>
-      <p class="nota">Toca ✓ en cada serie al hacerla: se guarda al momento (y empieza el descanso si es hoy). Si la desmarcas, se quita, como si no la hubieras hecho. Desliza una serie a la izquierda para fallo/recámara o borrarla.</p>
+      <p class="nota">Toca ✓ en cada serie al hacerla: se guarda al momento (y empieza el descanso si es hoy). Si la desmarcas, se quita, como si no la hubieras hecho. Desliza una serie a la izquierda para fallo/recámara o borrarla. Mantén pulsado un ejercicio y arrástralo para cambiar el orden.</p>
       <button class="btn ancho" type="button" id="ver-resumen" hidden>Ver resumen del día</button>
     </main>
     ${nav(volverDia.startsWith('#/historial') ? 'historial' : '')}`;
@@ -2565,6 +2641,13 @@ function vistaDia(f) {
         });
       };
       D.items.forEach(montar);
+      reordenarPulsando($('.dia-vista'), orden => {
+        if (orden.every((x, k) => x === k)) return;
+        D.items = orden.map(k => D.items[k]);
+        D.orden = D.items.map(it => it.ejercicioId);
+        persistirDia(f, D);
+        const y = scrollY; render(); scrollTo(0, y);
+      });
       // Plegar / desplegar (tocando la flecha, el nombre o la línea compacta)
       $$('[data-plegar]').forEach(b => b.onclick = () => {
         const i = +b.dataset.plegar, sec = $(`[data-item="${i}"]`), si = !sec.classList.contains('plegado');
