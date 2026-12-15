@@ -880,7 +880,34 @@ function calendarioAnual(y, cat = '') {
   return `<div class="card cal anio"><div class="cal-meses">${meses}</div>${leyendaCal(usadas)}</div>`;
 }
 
+/* ---------- Calendario común: el mismo en Inicio y en Historial ----------
+ * st = { tipo: 'semana'|'mes'|'anio'|'todo', ref: fecha }. Tocar un día abre ese día; tocar un mes del año, ese mes. */
+const TIPOS_CAL = [['semana', 'Semana'], ['mes', 'Mes'], ['anio', 'Año'], ['todo', 'Todo']];
+function bloqueCal(st, { todo = false, cat = '' } = {}) {
+  st.ref ||= hoyISO();
+  if (!todo && st.tipo === 'todo') st.tipo = 'mes';
+  const p = periodo(st.tipo, st.ref);
+  const html = `<div class="seg">${TIPOS_CAL.filter(([k]) => todo || k !== 'todo').map(([k, t]) => `<button type="button" data-tipo="${k}" class="${st.tipo === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+    <div class="periodo">
+      ${p.mover ? `<button class="icon-btn" type="button" data-mover="-1" aria-label="Anterior">${I.izq}</button>` : '<span></span>'}
+      <b>${esc(p.titulo)}</b>
+      ${p.mover ? `<button class="icon-btn" type="button" data-mover="1" aria-label="Siguiente">${I.der}</button>` : '<span></span>'}
+    </div>
+    ${st.tipo === 'semana' || st.tipo === 'mes' ? calendario(p.desde, p.hasta, { cat, mes: st.tipo === 'mes', pulsable: true })
+      : st.tipo === 'anio' ? calendarioAnual(+p.desde.slice(0, 4), cat) : ''}`;
+  return { p, html };
+}
+function bindCal(st, p, alCambiar = render) {
+  $$('[data-tipo]').forEach(b => b.onclick = () => { st.tipo = b.dataset.tipo; st.ref = hoyISO(); alCambiar(); });
+  $$('[data-mover]').forEach(b => b.onclick = () => { st.ref = p.mover(+b.dataset.mover); alCambiar(); });
+  $$('[data-mes]').forEach(b => b.onclick = () => { st.tipo = 'mes'; st.ref = b.dataset.mes; alCambiar(); });
+  $$('[data-dia]').forEach(b => b.onclick = () => { location.hash = `#/dia/${b.dataset.dia}`; });
+}
+// De dónde vienes al abrir un día (para que «atrás» y la barra de abajo vuelvan ahí)
+let volverDia = '#/', hashAnterior = '';
+
 /* ---------- Inicio ---------- */
+const CI = { tipo: leerLocal('calInicio', 'mes'), ref: null };
 function tarjetaHoyToca(h, dias) {
   const r = rutinaDelDia(h);
   if (!r) return plan().some(Boolean) ? '' : `<a class="card fila enlace-plan" href="#/plan">${I.lista}<div class="cuerpo"><div class="tit">Planifica tu semana</div><div class="sub">Elige qué rutina toca cada día</div></div></a>`;
@@ -936,7 +963,6 @@ function vistaInicio() {
   const h = hoyISO(), lunes = lunesDe(h);
   const semana = enRango(entrenos(), lunes, masDias(lunes, 6));
   const dias = new Set(semana.map(e => e.fecha));
-  const met = semana.map(metricas);
   const ps = pesos();
   const ultimoPeso = ps.at(-1);
   const prsRecientes = entrenos().filter(e => records().prs[e.id]).sort(ordenCron).reverse().slice(0, 5);
@@ -944,9 +970,12 @@ function vistaInicio() {
   const ultimosDias = [...new Set(recientes.map(e => e.fecha))].slice(0, 3);
   const ses = leerLocal('sesion', null);
   const sesionAbierta = ses && sesionEmpezada(ses) && S.rutinas[ses.rutinaId] && !S.rutinas[ses.rutinaId].borrado ? S.rutinas[ses.rutinaId] : null;
+  const cal = bloqueCal(CI);
   const html = `
     ${cabecera('Entreno', { derecha: `<a class="icon-btn" href="#/ajustes" aria-label="Ajustes">${I.ajustes}</a>` })}
     <main class="wrap">
+      ${cal.html}
+      <p class="nota cal-pie">Toca un día para ver lo que hiciste o lo que toca. <a href="#/plan">Cambiar el plan</a></p>
       ${!CONFIG?.url ? `<div class="aviso"><b>Sin hoja.</b> Los datos se guardan solo en este móvil. <a href="#/ajustes">Copia de seguridad o conectar hoja</a>
         ${!categorias().length ? `<br><button class="btn peq" type="button" id="sembrar" style="margin-top:10px">Crear ejercicios de ejemplo</button>` : ''}</div>`
         : estadoSync === 'error' ? `<div class="aviso"><b>No se puede conectar con la hoja.</b> No pasa nada: todo se guarda en este móvil y se subirá cuando vuelva a funcionar. <a href="#/ajustes">Ver ajustes</a></div>` : ''}
@@ -956,14 +985,6 @@ function vistaInicio() {
       ${rutinas().length ? `<h2 class="sec">Empezar rutina <a href="#/ejercicios">Editar</a></h2>
         <div class="chips">${rutinas().map(r => `<a class="chip" href="#/rutina/${r.id}">${I.lista}${esc(r.nombre)}</a>`).join('')}</div>`
         : `<p class="nota" style="margin-top:10px;text-align:center">¿Siempre haces lo mismo? <a href="#/rutina-editar/nueva" style="color:var(--accent);font-weight:600">Crea una rutina</a></p>`}
-      <h2 class="sec">Esta semana <a href="#/historial">Ver historial</a></h2>
-      ${calendario(lunes, masDias(lunes, 6))}
-      ${bloquePlan(h, lunes, dias)}
-      <div class="tiles" style="margin-top:10px">
-        ${tile('Días', dias.size)}
-        ${tile('Series', met.reduce((a, m) => a + m.series, 0))}
-        ${tile('Volumen', fmtVol(met.reduce((a, m) => a + m.vol, 0)))}
-      </div>
       ${ultimoPeso ? `<h2 class="sec">Peso corporal <a href="#/peso">Ver progreso</a></h2>
         <a class="card fila" href="#/peso"><div class="cuerpo"><div class="tit">${fmtKg(ultimoPeso.kg)}</div><div class="sub">${mayus(haceDias(ultimoPeso.fecha))}</div></div></a>` : ''}
       ${prsRecientes.length ? `<h2 class="sec">Récords recientes</h2>
@@ -977,7 +998,13 @@ function vistaInicio() {
         : `<div class="vacio">Aún no has registrado nada.<br>Pulsa «Registrar entreno» para empezar.</div>`}
     </main>
     ${nav('')}`;
-  return { html, bind() { const b = $('#sembrar'); if (b) b.onclick = () => { sembrar(true); toast('Ejercicios de ejemplo creados'); render(); }; } };
+  return {
+    html,
+    bind() {
+      const b = $('#sembrar'); if (b) b.onclick = () => { sembrar(true); toast('Ejercicios de ejemplo creados'); render(); };
+      bindCal(CI, cal.p, () => { guardarLocal('calInicio', CI.tipo); render(); });
+    },
+  };
 }
 
 /* ---------- Preferencias y borradores (solo en este dispositivo) ---------- */
@@ -2151,8 +2178,7 @@ function periodo(tipo, ref) {
 }
 
 function vistaHistorial() {
-  H.ref ||= hoyISO();
-  const p = periodo(H.tipo, H.ref);
+  const cal = bloqueCal(H, { todo: true, cat: H.cat }), p = cal.p;
   let lista = enRango(entrenos(), p.desde, p.hasta);
   if (H.cat) lista = lista.filter(e => ejercicio(e.ejercicioId).categoriaId === H.cat);
   const met = lista.map(metricas);
@@ -2165,16 +2191,9 @@ function vistaHistorial() {
   const html = `
     ${cabecera('Historial')}
     <main class="wrap">
-      <div class="seg">${[['semana', 'Semana'], ['mes', 'Mes'], ['anio', 'Año'], ['todo', 'Todo']].map(([k, t]) => `<button type="button" data-tipo="${k}" class="${H.tipo === k ? 'on' : ''}">${t}</button>`).join('')}</div>
-      <div class="periodo">
-        ${p.mover ? `<button class="icon-btn" type="button" data-mover="-1" aria-label="Anterior">${I.izq}</button>` : '<span></span>'}
-        <b>${esc(p.titulo)}</b>
-        ${p.mover ? `<button class="icon-btn" type="button" data-mover="1" aria-label="Siguiente">${I.der}</button>` : '<span></span>'}
-      </div>
       <div class="chips" style="margin-bottom:12px">${[`<button type="button" class="chip ${!H.cat ? 'on' : ''}" data-cat="">Todo</button>`,
         ...categorias().map(c => `<button type="button" class="chip ${H.cat === c.id ? 'on' : ''}" data-cat="${c.id}" style="--cat:${colorCat(c)}"><i class="punto"></i>${esc(c.nombre)}</button>`)].join('')}</div>
-      ${H.tipo === 'semana' || H.tipo === 'mes' ? calendario(p.desde, p.hasta, { cat: H.cat, mes: H.tipo === 'mes', pulsable: true })
-        : H.tipo === 'anio' ? calendarioAnual(+p.desde.slice(0, 4), H.cat) : ''}
+      ${cal.html}
       <div class="tiles">
         ${tile('Días', new Set(lista.map(e => e.fecha)).size)}
         ${tile('Series', totalSeries)}
@@ -2191,16 +2210,8 @@ function vistaHistorial() {
   return {
     html,
     bind() {
-      $$('[data-tipo]').forEach(b => b.onclick = () => { H.tipo = b.dataset.tipo; H.ref = hoyISO(); render(); });
-      $$('[data-mover]').forEach(b => b.onclick = () => { H.ref = p.mover(+b.dataset.mover); render(); });
+      bindCal(H, p);
       $$('[data-cat]').forEach(b => b.onclick = () => { H.cat = b.dataset.cat; render(); });
-      $$('[data-mes]').forEach(b => b.onclick = () => { H.tipo = 'mes'; H.ref = b.dataset.mes; render(); });
-      // Tocar un día abre todo lo que hiciste ese día (los futuros solo dicen qué toca)
-      $$('[data-dia]').forEach(b => b.onclick = () => {
-        const f = b.dataset.dia;
-        if (f > hoyISO()) { toast(rutinaDelDia(f) ? `Toca: ${rutinaDelDia(f).nombre}` : 'Descanso'); return; }
-        location.hash = `#/dia/${f}`;
-      });
     },
   };
 }
@@ -2212,13 +2223,28 @@ function vistaDia(f) {
   const met = lista.map(metricas);
   const nPR = lista.filter(e => records().prs[e.id]).length;
   const vol = met.reduce((a, m) => a + m.vol, 0);
+  // Lo que toca ese día según el plan (y lo que falta si ya hiciste parte)
+  const r = rutinaDelDia(f);
+  const ejsPlan = r ? r.ejercicios.filter(id => S.ejercicios[id] && !S.ejercicios[id].borrado) : [];
+  const hechos = new Set(lista.map(e => e.ejercicioId)), faltan = ejsPlan.filter(id => !hechos.has(id));
+  const filaPlan = id => {
+    const prev = entrenosDe(id).filter(e => e.fecha < f || (f > hoy && e.fecha <= hoy)).at(-1);
+    return `<div class="fila" style="--cat:${colorEj(id)}"><i class="punto"></i>
+      <div class="cuerpo"><div class="tit">${esc(nomEj(ejercicio(id)))}</div><div class="sub">${prev ? `Última vez: ${esc(resumenSeries(prev))}` : 'Primera vez'}</div></div></div>`;
+  };
+  const toca = !r ? '' : !lista.length ? `<h2 class="sec">${f < hoy ? 'Tocaba' : f === hoy ? 'Hoy toca' : 'Toca'} «${esc(r.nombre)}»</h2>
+      <div class="card plan-lista">${ejsPlan.map(filaPlan).join('')}</div>
+      ${f === hoy ? `<a class="btn primario grande ancho" href="#/rutina/${r.id}">Empezar «${esc(r.nombre)}»</a>` : ''}`
+    : faltan.length && f >= hoy ? `<h2 class="sec">Falta de «${esc(r.nombre)}»</h2>
+      <div class="card plan-lista">${faltan.map(filaPlan).join('')}</div>
+      ${f === hoy ? `<a class="btn primario grande ancho" href="#/rutina/${r.id}">Seguir con «${esc(r.nombre)}»</a>` : ''}` : '';
   const html = `
-    ${cabecera('Día', { atras: '#/historial' })}
+    ${cabecera('Día', { atras: volverDia })}
     <main class="wrap">
       <div class="periodo">
         <a class="icon-btn" href="#/dia/${masDias(f, -1)}" aria-label="Día anterior">${I.izq}</a>
         <b>${esc(etiquetaDia(f))}</b>
-        ${f < hoy ? `<a class="icon-btn" href="#/dia/${masDias(f, 1)}" aria-label="Día siguiente">${I.der}</a>` : '<span></span>'}
+        <a class="icon-btn" href="#/dia/${masDias(f, 1)}" aria-label="Día siguiente">${I.der}</a>
       </div>
       ${lista.length ? `<div class="tiles">
         ${tile('Ejercicios', lista.length)}
@@ -2226,13 +2252,16 @@ function vistaDia(f) {
         ${vol ? tile('Volumen', fmtVol(vol)) : tile('Reps', met.reduce((a, m) => a + m.reps, 0))}
         ${nPR ? tile('Récords', nPR) : ''}
       </div>
-      <div class="card dia-lista">${lista.map(e => `<div class="fila-dia">${filaEntreno(e)}
+      <h2 class="sec">Hecho${r && !faltan.length ? ` · «${esc(r.nombre)}» completa` : ''}</h2>
+      <div class="card dia-lista">${lista.map(e => `<div class="fila-dia"><span class="tick" aria-label="Hecho">✓</span>${filaEntreno(e)}
         <button class="icon-btn quitar" type="button" data-quitar="${e.id}" aria-label="Quitar ${esc(nomEj(ejercicio(e.ejercicioId)))} de este día">${I.papelera}</button></div>`).join('')}</div>
       <p class="nota">Toca un ejercicio para ver o cambiar sus series; la papelera lo quita de este día.</p>`
-      : `<div class="vacio">${f > hoy ? 'Este día aún no ha llegado.' : 'No hay nada apuntado este día.'}</div>`}
-      ${f <= hoy ? `<a class="btn primario grande ancho" href="#/registrar/${f}">${I.mas} Añadir ejercicio a este día</a>` : ''}
+      : r ? '' : `<div class="vacio">${plan().some(Boolean) ? 'Descanso: este día no toca nada.' : f > hoy ? 'Este día aún no ha llegado.' : 'No hay nada apuntado este día.'}</div>`}
+      ${toca}
+      ${f <= hoy ? `<a class="btn ${toca.includes('btn primario') ? '' : 'primario'} grande ancho" href="#/registrar/${f}">${I.mas} Añadir ejercicio a este día</a>`
+        : '<p class="nota">Es un día que aún no ha llegado: podrás apuntarlo ese día.</p>'}
     </main>
-    ${nav('historial')}`;
+    ${nav(volverDia.startsWith('#/historial') ? 'historial' : '')}`;
   return {
     html,
     bind() {
@@ -3384,6 +3413,8 @@ function vistaAjustes() {
 let vistaActual = {};
 function render() {
   const p = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  if (p[0] === 'dia' && hashAnterior && !/^#\/(dia|registrar|entreno|rutina)\b/.test(hashAnterior)) volverDia = hashAnterior;
+  hashAnterior = location.hash || '#/';
   let v;
   switch (p[0]) {
     case undefined: v = vistaInicio(); break;

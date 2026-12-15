@@ -623,3 +623,10 @@ a.dia span { font-size: 12px; font-weight: 600; text-transform: none; letter-spa
 .fila-dia .fila { flex: 1; min-width: 0; }
 .fila-dia .quitar { flex: none; margin-right: 4px; color: var(--muted); }
 .dia-lista { margin-top: 10px; }
+
+/* v37: calendario en Inicio y día con lo hecho o lo que toca */
+.cal-pie { margin: -4px 4px 14px; }
+.cal-pie a { color: var(--accent); font-weight: 600; }
+.fila-dia .tick { flex: none; display: grid; place-items: center; width: 22px; height: 22px; margin-left: 12px; border-radius: 50%; background: var(--pos); color: #fff; font-size: 13px; font-weight: 800; }
+.fila-dia .tick + .fila { padding-left: 10px; }
+.plan-lista + .btn, .plan-lista + .nota, .dia-lista + .nota + .btn { margin-top: 12px; }
