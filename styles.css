@@ -714,3 +714,11 @@ a.dia span { font-size: 12px; font-weight: 600; text-transform: none; letter-spa
 .fila.arrastrando { outline: 2px solid var(--accent); }
 .fila-pleg { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .fila-pleg .nota { margin: 0; }
+
+/* v49: sin tick junto al nombre; el nombre en verde si ya está hecho, y en una línea (con …) si está plegado */
+.ejer .ok-ej, .ejer.ya-hecho .ok-ej { display: none; }
+.ejer.ya-hecho h3 .nom { color: var(--pos); }
+.ejer.plegado h3 .nom { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ejer { grid-template-columns: minmax(0, 1fr); }
+.ejer h3 { min-width: 0; }
+.ejer h3 > :not(.nom) { flex: none; }
