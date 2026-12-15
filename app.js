@@ -965,7 +965,6 @@ function vistaInicio() {
   const dias = new Set(semana.map(e => e.fecha));
   const ps = pesos();
   const ultimoPeso = ps.at(-1);
-  const prsRecientes = entrenos().filter(e => records().prs[e.id]).sort(ordenCron).reverse().slice(0, 5);
   const recientes = entrenos().sort(ordenCron).reverse();
   const ultimosDias = [...new Set(recientes.map(e => e.fecha))].slice(0, 3);
   const cal = bloqueCal(CI);
@@ -981,12 +980,6 @@ function vistaInicio() {
       <a class="btn ${rutinaDelDia(h) ? '' : 'primario'} grande ancho" href="#/dia/${h}">${I.mas} Apuntar el entreno de hoy</a>
       ${ultimoPeso ? `<h2 class="sec">Peso corporal <a href="#/peso">Ver progreso</a></h2>
         <a class="card fila" href="#/peso"><div class="cuerpo"><div class="tit">${fmtKg(ultimoPeso.kg)}</div><div class="sub">${mayus(haceDias(ultimoPeso.fecha))}</div></div></a>` : ''}
-      ${prsRecientes.length ? `<h2 class="sec">Récords recientes</h2>
-        <div class="card">${prsRecientes.map(e => `<a class="fila" href="#/progreso/e/${e.ejercicioId}" style="--cat:${colorEj(e.ejercicioId)}">
-          <span class="medalla" aria-hidden="true">${MEDALLAS[mejorMedalla(records().prs[e.id])].e}</span>
-          <div class="cuerpo"><div class="tit">${esc(nomEj(ejercicio(e.ejercicioId)))}</div>
-            <div class="sub">${records().prs[e.id].map(lineaPR).join(' · ')}</div></div>
-          <div class="der"><small>${fechaCorta(e.fecha)}</small></div></a>`).join('')}</div>` : ''}
       <h2 class="sec">Últimos entrenos</h2>
       ${ultimosDias.length ? listaPorDia(recientes.filter(e => ultimosDias.includes(e.fecha)))
         : `<div class="vacio">Aún no has registrado nada.<br>Pulsa «Registrar entreno» para empezar.</div>`}
