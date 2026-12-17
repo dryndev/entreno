@@ -881,19 +881,33 @@ function catsPorDia() {
   cacheCatsDia = { v: VERSION_DATOS, m };
   return m;
 }
-function puntosDia(f, hoy, cat = '') {
+/** Los ejercicios que te quedan por hacer un día (hoy o más adelante): lo que apuntaste en ese día
+ * (si quitaste o añadiste ejercicios, manda eso) y lo del plan que no hayas quitado. Igual que al abrir el día. */
+function tocanEnDia(f, dl = diasLocal()) {
+  const vale = id => S.ejercicios[id] && !S.ejercicios[id].borrado;
+  const D0 = dl[f] || {}, quitados = D0.quitados || [], ids = [];
+  for (const it of D0.items || []) {
+    const e = it.guardadoId && S.entrenos[it.guardadoId];
+    const pend = !(e && !e.borrado) && it.series.some(x => !x.hecha);   // lo ya guardado cuenta como hecho
+    if (vale(it.ejercicioId) && pend) ids.push(it.ejercicioId);
+  }
+  const r = rutinaDelDia(f);
+  if (r) for (const id of r.ejercicios) if (vale(id) && !quitados.includes(id) && !(D0.items || []).some(it => it.ejercicioId === id)) ids.push(id);
+  return [...new Set(ids)];
+}
+function puntosDia(f, hoy, cat = '', dl) {
   const hechas = catsPorDia()[f] || new Set();
-  const r = f >= hoy ? rutinaDelDia(f) : null;
-  const tocan = new Set(r ? r.ejercicios.filter(id => S.ejercicios[id] && !S.ejercicios[id].borrado).map(id => ejercicio(id).categoriaId) : []);
+  // Días pasados: solo lo que hiciste. Hoy y lo que viene: lo hecho y lo que queda en ese día.
+  const tocan = new Set(f >= hoy ? tocanEnDia(f, dl).map(id => ejercicio(id).categoriaId) : []);
   return categorias().filter(c => !cat || c.id === cat).flatMap(c => hechas.has(c.id) ? [{ c, hecho: true }] : tocan.has(c.id) ? [{ c, hecho: false }] : []);
 }
 const CAB_CAL = ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map(d => `<div class="cal-cab">${d}</div>`).join('');
 /** Las casillas de los días entre desde y hasta (rellena hasta lunes y domingo). usadas: Set de categorías que salen */
 function celdasCal(desde, hasta, { cat = '', pulsable = false, mini = false }, usadas) {
-  const hoy = hoyISO(), celdas = [];
+  const hoy = hoyISO(), celdas = [], dl = diasLocal();
   for (let f = lunesDe(desde); f <= hasta || idxDia(f) !== 0; f = masDias(f, 1)) {
     if (f < desde || f > hasta) { celdas.push('<div class="cal-dia fuera"></div>'); continue; }
-    const ps = puntosDia(f, hoy, cat), hecho = ps.some(x => x.hecho);
+    const ps = puntosDia(f, hoy, cat, dl), hecho = ps.some(x => x.hecho);
     ps.forEach(x => usadas.add(x.c));
     const pts = `<span class="pts">${ps.map(x => `<i class="${x.hecho ? '' : 'toca'}" style="--cat:${colorCat(x.c)}"></i>`).join('')}</span>`;
     if (mini) { celdas.push(`<div class="cal-dia ${f === hoy ? 'hoy' : ''} ${hecho ? 'si' : ''}"><span class="n">${deISO(f).getDate()}</span>${pts}</div>`); continue; }
@@ -1028,14 +1042,17 @@ function bloqueProgreso() {
 const CI = { tipo: leerLocal('calInicio', 'mes'), ref: null };
 function tarjetaHoyToca(h, dias) {
   const r = rutinaDelDia(h);
-  if (!r) return plan().some(Boolean) ? '' : `<a class="card fila enlace-plan" href="#/plan">${I.lista}<div class="cuerpo"><div class="tit">Planifica tu semana</div><div class="sub">Elige qué rutina toca cada día</div></div></a>`;
-  const ejs = r.ejercicios.filter(id => S.ejercicios[id] && !S.ejercicios[id].borrado);
-  const hechos = ejs.filter(id => entrenosDe(id).some(e => e.fecha === h)), todo = ejs.length && hechos.length === ejs.length;
+  // Lo que tiene hoy el día: lo hecho y lo que queda (si quitaste o añadiste ejercicios, cuenta eso y no el plan)
+  const hechosHoy = entrenos().filter(e => e.fecha === h).sort((a, b) => a.creado.localeCompare(b.creado)).map(e => e.ejercicioId);
+  const ejs = [...new Set([...hechosHoy, ...tocanEnDia(h)])];
+  if (!ejs.length) return r || plan().some(Boolean) ? '' : `<a class="card fila enlace-plan" href="#/plan">${I.lista}<div class="cuerpo"><div class="tit">Planifica tu semana</div><div class="sub">Elige qué rutina toca cada día</div></div></a>`;
+  const nombre = r ? r.nombre : 'Lo de hoy';
+  const hechos = ejs.filter(id => hechosHoy.includes(id)), todo = ejs.length && hechos.length === ejs.length;
   return `<section class="card pad hoy-toca">
     <p class="sub">Hoy, ${DIAS_SEM[idxDia(h)].toLowerCase()}, toca${todo ? ' · <b>✓ hecho</b>' : hechos.length ? ` · <b>${hechos.length} de ${ejs.length} hechos</b>` : dias.has(h) ? ' · <b>ya has entrenado</b>' : ''}</p>
-    <h2>${esc(r.nombre)}</h2>
+    <h2>${esc(nombre)}</h2>
     <ul>${ejs.map(id => `<li style="--cat:${colorEj(id)}" class="${hechos.includes(id) ? 'hecho' : ''}"><i class="punto"></i>${esc(nomEj(ejercicio(id)))}${hechos.includes(id) ? ' <span class="ok" aria-label="hecho">✓</span>' : ''}</li>`).join('')}</ul>
-    <a class="btn ${todo ? '' : 'primario'} grande ancho" href="#/dia/${h}">${todo ? `Ver o editar «${esc(r.nombre)}»` : hechos.length ? `Seguir con «${esc(r.nombre)}»` : `Empezar «${esc(r.nombre)}»`}</a></section>`;
+    <a class="btn ${todo ? '' : 'primario'} grande ancho" href="#/dia/${h}">${todo ? `Ver o editar «${esc(nombre)}»` : hechos.length ? `Seguir con «${esc(nombre)}»` : `Empezar «${esc(nombre)}»`}</a></section>`;
 }
 function bloquePlan(h, lunes, dias) {
   const pl = plan();
@@ -2322,7 +2339,8 @@ function periodo(tipo, ref) {
     const d = lunesDe(ref), h = masDias(d, 6);
     const a = deISO(d), b = deISO(h);
     const titulo = a.getMonth() === b.getMonth() ? `${a.getDate()} – ${b.getDate()} ${MES_C[b.getMonth()]} ${b.getFullYear()}`
-      : `${fechaCorta(d)} – ${fechaCorta(h)} ${b.getFullYear()}`;
+      : a.getFullYear() === b.getFullYear() ? `${a.getDate()} ${MES_C[a.getMonth()]} – ${b.getDate()} ${MES_C[b.getMonth()]} ${b.getFullYear()}`
+      : `${a.getDate()} ${MES_C[a.getMonth()]} ${a.getFullYear()} – ${b.getDate()} ${MES_C[b.getMonth()]} ${b.getFullYear()}`;
     return { desde: d, hasta: h, titulo, mover: n => masDias(ref, 7 * n) };
   }
   if (tipo === 'mes') {
