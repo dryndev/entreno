@@ -4077,6 +4077,22 @@ function mostrarActualizacion(reg) {
 }
 
 /* ---------- Arranque ---------- */
+/** Pesos apuntados en Supervivencia: se dejan en un buzón y aquí se guardan como propios (y se sincronizan) */
+function recogerPesosBuzon() {
+  let b;
+  try { b = JSON.parse(localStorage.getItem('entreno.pesosBuzon')); } catch { b = null; }
+  if (!Array.isArray(b) || !b.length) return false;
+  for (const x of b) {
+    const kg = Number(x.kg);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(x.fecha || '') || !(kg >= 20 && kg <= 400)) continue;
+    const existente = pesos().find(p => p.fecha === x.fecha);
+    if (existente?.kg === kg) continue;
+    marcar('pesos', existente ? { ...existente, kg } : { id: uid(), fecha: x.fecha, kg, creado: ahora(), borrado: false });
+  }
+  try { localStorage.removeItem('entreno.pesosBuzon'); } catch { }
+  return true;
+}
+
 async function iniciar() {
   try {
     const e = await DB.get('estado');
@@ -4099,6 +4115,7 @@ async function iniciar() {
   // Los ejemplos se crean tras la primera sincronización (solo si la hoja está vacía), para no
   // duplicarlos si se usa en varios dispositivos. Solo sin ninguna hoja prevista se crean al momento.
   if (!CONFIG?.url && !URL_POR_DEFECTO) sembrar();
+  recogerPesosBuzon();
 
   navigator.storage?.persist?.().catch(() => {});
   registrarSW();
@@ -4106,7 +4123,8 @@ async function iniciar() {
   addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
   addEventListener('online', () => programarSync());
   addEventListener('offline', () => { estadoSync = 'offline'; pintarEstado(); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') programarSync(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (recogerPesosBuzon()) render(); programarSync(); } });
+  addEventListener('storage', e => { if (e.key === 'entreno.pesosBuzon' && e.newValue && recogerPesosBuzon()) render(); });
   setInterval(() => { if (document.visibilityState === 'visible') sincronizar(); }, 60000);
 
   estadoSync = CONFIG?.url ? 'ok' : 'local';
