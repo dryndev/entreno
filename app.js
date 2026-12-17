@@ -102,6 +102,7 @@ const I = {
   papelera: svg('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>'),
   desliza: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 6l-6 6 6 6M19 6l-6 6 6 6"/></svg>',
   corona: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg>',
+  copiar: svg('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>'),
   lapiz: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
   peso: svg('<path d="M5 7h14l2 13H3z"/><circle cx="12" cy="4" r="2"/><path d="M12 11v4"/>'),
   ejercicios: svg('<path d="M6 7v10M18 7v10M3 9v6M21 9v6M6 12h12"/>'),
@@ -2509,6 +2510,50 @@ function anadirRutinaAlDia(f, D, rut) {
   }
 }
 
+/** Copia al día f lo que hiciste el día «desde»: cada ejercicio con sus series, sin marcar.
+ * Si ese ejercicio ya está en el día y aún no has hecho ninguna serie, le cambia las series en vez de repetirlo. */
+function copiarDiaEn(f, D, desde) {
+  const lista = entrenos().filter(e => e.fecha === desde).sort((a, b) => a.creado.localeCompare(b.creado));
+  const usados = new Set();
+  let n = 0;
+  for (const e of lista) {
+    const series = e.series.map(x => ({ r: x.r, kg: x.kg, c: x.c, hecha: false, pre: true, editada: true }));
+    const it = D.items.find(x => x.ejercicioId === e.ejercicioId && !usados.has(x) && !x.guardadoId && !x.series.some(y => y.hecha));
+    if (it) { it.series = series; usados.add(it); }
+    else { const nuevo = { ejercicioId: e.ejercicioId, guardadoId: null, nota: '', series }; D.items.push(nuevo); usados.add(nuevo); }
+    D.quitados = D.quitados.filter(x => x !== e.ejercicioId);
+    n++;
+  }
+  return n;
+}
+/** Elegir qué día copiar: los últimos días con algo guardado (sin contar este) */
+function elegirDiaACopiar(f, alElegir) {
+  const porDia = {};
+  for (const e of entrenos()) if (e.fecha !== f) (porDia[e.fecha] ||= []).push(e);
+  const dias = Object.keys(porDia).sort().reverse().slice(0, 40);
+  const c = document.createElement('div');
+  c.className = 'celebra';
+  c.innerHTML = `<div class="caja hoja copiar-hoja" role="dialog" aria-label="Copiar otro día">
+    <h2>Copiar otro día</h2>
+    <p class="nota">Se añaden aquí sus ejercicios con las mismas series, sin marcar. Luego cambia lo que quieras.</p>
+    ${dias.length ? `<div class="copiar-dias">${dias.map(d => {
+      const l = porDia[d].sort((a, b) => a.creado.localeCompare(b.creado));
+      const nombres = [...new Set(l.map(e => nomCorto(ejercicio(e.ejercicioId))))];
+      const cats = [...new Set(l.map(e => categoria(ejercicio(e.ejercicioId).categoriaId)))];
+      return `<button type="button" class="copiar-dia" data-copiar="${d}">
+        <span class="cd-fecha"><b>${mayus(DIAS[deISO(d).getDay()])} ${deISO(d).getDate()} ${MES_C[deISO(d).getMonth()]}</b><small>${relativoDia(d)}</small></span>
+        <span class="cd-ej"><span class="cd-cats">${cats.map(k => `<i class="punto" style="--cat:${colorCat(k)}"></i>`).join('')}${esc(cats.map(k => k.nombre).join(', '))}</span>
+        <small>${esc(nombres.join(' · '))}</small></span></button>`;
+    }).join('')}</div>` : '<p class="vacio">Aún no tienes ningún día guardado.</p>'}
+    <button class="btn ancho" type="button" data-cerrar>Cancelar</button></div>`;
+  c.onclick = ev => {
+    const b = ev.target.closest('[data-copiar]');
+    if (b) { c.remove(); alElegir(b.dataset.copiar); return; }
+    if (ev.target === c || ev.target.closest('[data-cerrar]')) c.remove();
+  };
+  document.body.append(c);
+}
+
 /** Reordenar una lista manteniendo pulsado un elemento y arrastrándolo (dedo y ratón).
  * item: los elementos de la lista (hermanos) · asa: dónde se puede pulsar · clase: se pone en cont mientras arrastras
  * (p. ej. para plegarlo todo y que quepa) · alSoltar(elementos en el orden nuevo). */
@@ -2622,6 +2667,7 @@ function vistaDia(f) {
           <input class="nota-ej" data-nota-ej="${i}" maxlength="200" value="${esc(it.nota || '')}" placeholder="Nota (opcional): sensaciones, técnica…" aria-label="Nota de ${nombre(it.ejercicioId)}">
         </section>`;
       }).join('') || `<div class="vacio">${r ? '' : plan().some(Boolean) ? 'Descanso: este día no toca nada.<br>' : ''}Añade lo que hayas hecho o vayas a hacer.</div>`}
+      <button class="btn ancho copiar-btn" type="button" id="copiar-dia">${I.copiar} Copiar otro día</button>
       <details class="card pad anadir-dia" ${D.items.length ? '' : 'open'}>
         <summary>${I.mas} Añadir ejercicio</summary>
         ${rutinas().length ? `<p class="nota">Una rutina entera</p><div class="chips">${rutinas().map(x => `<button type="button" class="chip" data-anade-rut="${x.id}">${I.lista}${esc(x.nombre)}</button>`).join('')}</div>` : ''}
@@ -2730,6 +2776,13 @@ function vistaDia(f) {
         D.items.forEach((it, i) => { if (!it.guardadoId && aplicarSugerencia(it, it.ejercicioId, previoAntes(it.ejercicioId, f))) { n++; editorSeries($(`[data-editor="${i}"]`), it, guardar); } });
         guardar(); toast(`Rellenados ${n} ejercicio${n === 1 ? '' : 's'}`);
       };
+      $('#copiar-dia').onclick = () => elegirDiaACopiar(f, desde => {
+        const n0 = D.items.length, n = copiarDiaEn(f, D, desde);
+        clavesDia(D);
+        persistirDia(f, D); render();
+        toast(`Copiado el ${DIAS[deISO(desde).getDay()]} ${deISO(desde).getDate()} ${MES_C[deISO(desde).getMonth()]}: ${n} ejercicio${n === 1 ? '' : 's'}`);
+        if (D.items.length > n0) $(`[data-item="${n0}"]`)?.scrollIntoView({ block: 'start' });
+      });
       $('#ver-resumen').onclick = () => mostrarResumen({ titulo: 'Resumen del día', sub: mayus(fechaLarga(f)), regs: entrenos().filter(e => e.fecha === f) });
       if (f <= hoy && D.items.some(it => it.series.some(x => x.hecha) && !it.guardadoId)) persistirDia(f, D);   // lo marcado y aún sin guardar (de antes)
       pintarEstado();
