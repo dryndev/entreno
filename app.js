@@ -1788,14 +1788,14 @@ function analizar(e) {
   return { base, c, clave: clave(trabajo[0]), trabajo: e.series.filter(x => !calent(x)), calent, reps: trabajo.reduce((s, x) => s + (x.r || 0), 0) };
 }
 
-/* ---------- Tu esquema: series de 12, 10, 8 y 6 con el máximo peso, al fallo o dejando 1–2 ----------
- * Cada serie se mira por separado: lo que podías hacer = reps + las que dejaste en la recámara.
- *   · Podías más de las que tocan + 2 → el peso se te queda corto: sube (lo que haga falta, calculado con el 1RM).
- *   · No llegabas a las que tocan → baja.
- *   · Si no, mismo peso y a por las reps que tocan.
- * Se usa en los ejercicios con peso que no tienen un rango de reps propio (con el lápiz puedes ponerles uno). */
-const PIRAMIDE = [12, 10, 8, 6];
-const repsPiramide = i => PIRAMIDE[i] ?? PIRAMIDE.at(-1);
+/* ---------- Series efectivas: el mismo peso en todas, entre 8 y 12 reps (o el rango del ejercicio), a 2 o menos del fallo ----------
+ * Mira la última vez. Lo que podías en cada serie = reps + las que dejaste en la recámara.
+ *   · Peso de trabajo = el de más series efectivas (2 o menos en la recámara). Las de menos peso y 3+ en la recámara son calentamiento.
+ *   · Alguna serie no llegaba al mínimo → el peso es alto: baja.
+ *   · Todas llegaban al máximo → el peso se queda corto: sube.
+ *   · Si no, mismo peso y una rep más.
+ * Al cambiar de peso se calcula (con el 1RM) para que la serie más floja quede en mínimo + 1. */
+const RIR_EFECTIVA = 2;
 /** El peso para hacer «objetivo» reps, partiendo de una serie (kg × reps posibles); por escalones de la tabla o del incremento */
 function pesoPara(ejId, kg, capacidad, objetivo) {
   const rm = kg * (1 + capacidad / 30), meta = rm / (1 + objetivo / 30);
@@ -1809,56 +1809,63 @@ function pesoPara(ejId, kg, capacidad, objetivo) {
   }
   return Math.round(k * 100) / 100;
 }
-function sugPiramide(ejId, prev) {
+const rm1 = x => (x.kg || 0) * (1 + ((x.r || 0) + (x.rir ?? 0)) / 30);
+function sugEfectivas(ejId, prev, R) {
   const kgTxt = k => `${textoKg({ kg: k, c: false })} kg`;
   const dias = diasEntre(prev.fecha, hoyISO());
   const tablaEj = pesosDe(ejId);
   const enTabla = k => (tablaEj && k > 0 && !tablaEj.includes(k) ? pesoDeTabla(tablaEj, k) : k);
-  const ord = i => `${i + 1}ª`;
-  const motivos = [];
-  let suben = 0, bajan = 0;
-  const series = prev.series.map((x, i) => {
-    const T = repsPiramide(i), r = x.r || 0, rir = x.rir ?? 0, cap = r + rir, kg = x.kg || 0;
-    if (dias > SUG_DIAS_PARON) return { r: T, kg: enTabla(kg) };
-    if (cap > T + 2) {
-      const k = enTabla(pesoPara(ejId, kg, cap, T + 1));
-      if (k > kg) { suben++; motivos.push(`${ord(i)}: ${fmtN(r)} reps${rir ? ` y ${rir} en la recámara` : ''} con ${kgTxt(kg)}; tocaban ${T} → sube a ${kgTxt(k)}`); }
-      return { r: T, kg: k };
-    }
-    if (cap < T) {
-      const k = enTabla(pesoPara(ejId, kg, Math.max(1, cap), T));
-      if (k < kg) { bajan++; motivos.push(`${ord(i)}: solo ${fmtN(r)} reps${rir ? ` (y ${rir} en la recámara)` : ' al fallo'} con ${kgTxt(kg)}; tocaban ${T} → baja a ${kgTxt(k)}`); }
-      return { r: T, kg: k };
-    }
-    return { r: T, kg: enTabla(kg) };
-  });
-  // Pirámide: con menos reps, nunca menos peso que la serie anterior (salvo que en esa no llegaras a las reps)
-  for (let i = 1; i < series.length; i++) {
-    const x = prev.series[i], corta = (x.r || 0) + (x.rir ?? 0) < repsPiramide(i);
-    if (!corta && series[i].kg < series[i - 1].kg) {
-      if (dias <= SUG_DIAS_PARON && series[i].kg <= (x.kg || 0)) { suben++; motivos.push(`${ord(i)}: con menos reps, al menos el peso de la anterior → ${kgTxt(series[i - 1].kg)}`); }
-      series[i].kg = series[i - 1].kg;
-    }
+  const efectiva = x => (x.rir ?? 0) <= RIR_EFECTIVA;
+  // Peso de trabajo: el que más series efectivas tuvo (si empatan, el mayor)
+  const cuenta = {};
+  for (const x of prev.series) if (efectiva(x)) cuenta[x.kg || 0] = (cuenta[x.kg || 0] || 0) + 1;
+  const pesos = Object.keys(cuenta).map(Number).sort((a, b) => cuenta[b] - cuenta[a] || b - a);
+  const base = pesos.length ? pesos[0] : analizar(prev).base;
+  const calent = x => (x.kg || 0) < base - 1e-9 && !efectiva(x);
+  const trabajo = prev.series.filter(x => !calent(x));
+  // Lo que podrías hacer con un peso w en cada serie
+  const cap = (x, w) => Math.round(w > 0 ? 30 * (rm1(x) / w - 1) : (x.r || 0) + (x.rir ?? 0));
+  const minCap = Math.min(...trabajo.map(x => cap(x, base)));
+  const mixto = trabajo.some(x => Math.abs((x.kg || 0) - base) > 1e-9);
+  const hechas = mixto ? trabajo.map(x => `${fmtN(x.r)}×${textoKg({ kg: x.kg || 0, c: false })}`).join(', ') : `${trabajo.map(x => fmtN(x.r)).join(', ')} con ${kgTxt(base)}`;
+  const flojas = trabajo.filter(x => !efectiva(x)).length;
+  let tipo = 'mantener', kg = enTabla(base), motivo;
+  if (dias > SUG_DIAS_PARON) {
+    motivo = `Hace ${dias} días que no lo haces: mismo peso, sin forzar.`;
+  } else if (minCap < R.min) {
+    kg = enTabla(pesoPara(ejId, base, Math.max(1, minCap), R.min + 1));
+    tipo = kg < base ? 'bajar' : 'mantener';
+    motivo = `Hiciste ${hechas}: no llegas a ${R.min} en todas. ${tipo === 'bajar' ? 'Baja el peso.' : 'Ya estás en el más bajo.'}`;
+  } else if (minCap >= R.max) {
+    kg = enTabla(pesoPara(ejId, base, minCap, R.min + 1));
+    tipo = kg > base ? 'subir' : 'mantener';
+    motivo = `Hiciste ${hechas}${flojas ? ' y te sobraban reps' : ''}: podías ${R.max} o más en todas. ${tipo === 'subir' ? 'Sube el peso.' : 'Ya estás en el más alto: añade una serie.'}`;
+  } else {
+    motivo = `Hiciste ${hechas}: estás en el rango. Mismo peso y a por una rep más.`;
   }
-  const n = series.length;
-  const esquema = series.map(x => x.r).join('-');
-  const iguales = series.every(x => x.kg === series[0].kg);
-  const tipo = dias > SUG_DIAS_PARON ? 'mantener' : suben ? 'subir' : bajan ? 'bajar' : 'mantener';
-  const titulo = iguales ? `${{ subir: 'Sube a', bajar: 'Baja a', mantener: 'Hoy:' }[tipo]} ${kgTxt(series[0].kg)} · series de ${esquema}`
-    : `${{ subir: 'Sube', bajar: 'Baja', mantener: 'Hoy' }[tipo]}: ${series.map(x => `${x.r}×${textoKg({ kg: x.kg, c: false })}`).join(' · ')} kg`;
-  const motivo = dias > SUG_DIAS_PARON
-    ? `Hace ${dias} días que no lo haces: mismos pesos y tu esquema ${esquema}, sin forzar. La próxima vuelves a apretar.`
-    : (motivos.length ? motivos.join('. ') + '.' : `Estás en tu sitio: con estos pesos llegas a ${esquema} al fallo o dejando 1–2. Repite y aprieta.`)
-      + ` Tu esquema: ${esquema} reps con el máximo peso, al fallo o dejando 1–2 en la recámara.`;
+  const dentro = r => Math.min(R.max, Math.max(R.min, r));
+  // Con pesos distintos la última vez, todas las series al mismo objetivo (el de la más floja)
+  const minNuevo = Math.min(...trabajo.map(x => cap(x, kg)));
+  const objetivo = x => {
+    if (dias > SUG_DIAS_PARON) return dentro(x.r || 0);
+    if (mixto) return dentro(kg === base ? minNuevo + 1 : minNuevo - 1);
+    const p = cap(x, kg);
+    return dentro(kg === base ? Math.max((x.r || 0) + 1, p - RIR_EFECTIVA) : p - 1);
+  };
+  const series = prev.series.map(x => (calent(x) ? { r: x.r, kg: enTabla(x.kg || 0) } : { r: objetivo(x), kg }));
+  const rs = trabajo.map(objetivo), n = rs.length;
+  const repsTxt = rs.every(r => r === rs[0]) ? `${n} × ${fmtN(rs[0])}` : `${rs.map(fmtN).join(', ')} reps`;
+  const titulo = `${{ subir: 'Sube a', bajar: 'Baja a', mantener: 'Hoy:' }[tipo]} ${kgTxt(kg)} · ${repsTxt}`;
+  if (mixto && dias <= SUG_DIAS_PARON) motivo += ' Todas con el mismo peso.';
+  if (flojas && dias <= SUG_DIAS_PARON) motivo += ` ${flojas === 1 ? 'Una serie no fue efectiva' : `${flojas} series no fueron efectivas`} (más de 2 en la recámara).`;
+  const nCal = prev.series.length - n;
+  const extra = `${R.min}–${R.max} reps, a 2 o menos del fallo.${nCal ? ` Calentamiento igual que la última vez.` : ''}`;
   const mejoras = [];
-  if (n < PIRAMIDE.length && dias <= SUG_DIAS_PARON)
-    mejoras.push({ id: 'serie', texto: `Hiciste ${n} ${n > 1 ? 'series' : 'serie'}; tu esquema completo es ${PIRAMIDE.join('-')}. Añade la de ${repsPiramide(n)}.`, boton: 'Añadir serie' });
-  const desc = descansoDe(ejId);
-  if (tipo === 'subir' && desc < 120)
-    mejoras.push({ id: 'descanso', texto: `Descansas ${fmtSeg(desc)}. Para sacar el máximo peso en cada serie, 2 minutos te ayudan.`, boton: 'Poner 2:00' });
-  const u = series.at(-1);
-  return { tipo, series, motivo, texto: titulo, extra: 'Si quieres otro rango para este ejercicio, ponlo con el lápiz.', mejoras,
-    objetivo: { r: repsPiramide(n), kg: enTabla(otroPeso(ejId, u.kg, 1)) } };
+  if (n < 3 && dias <= SUG_DIAS_PARON && tipo !== 'bajar')
+    mejoras.push({ id: 'serie', texto: `Solo ${n} ${n > 1 ? 'series' : 'serie'} efectiva${n > 1 ? 's' : ''}. Añade otra.`, boton: 'Añadir serie' });
+  if (tipo === 'subir' && descansoDe(ejId) < 120)
+    mejoras.push({ id: 'descanso', texto: `Descansas ${fmtSeg(descansoDe(ejId))}. Con más peso, 2 minutos te ayudan.`, boton: 'Poner 2:00' });
+  return { tipo, series, motivo, texto: titulo, extra, mejoras, objetivo: { r: rs.at(-1), kg } };
 }
 
 function sugerencia(ejId, prev) {
@@ -1866,8 +1873,8 @@ function sugerencia(ejId, prev) {
   const A = analizar(prev), { base, c } = A;
   const sinPeso = !c && base === 0;
   const R = rangoDe(ejId, sinPeso);
-  // Ejercicios con peso sin rango propio: tu esquema 12-10-8-6
-  if (!sinPeso && !c && R.auto && R.min === 8 && !prev.series.some(x => x.c)) return sugPiramide(ejId, prev);
+  // Ejercicios con peso: series efectivas con el mismo peso, dentro del rango
+  if (!sinPeso && !c && !prev.series.some(x => x.c)) return sugEfectivas(ejId, prev, R);
   const dentro = r => Math.min(R.max, Math.max(R.min, r));
   const kgTxt = k => `${textoKg({ kg: k, c })} kg`;
   const conPeso = sinPeso ? '' : ` con ${kgTxt(base)}`;
@@ -1940,7 +1947,7 @@ function sugerencia(ejId, prev) {
 }
 const htmlSugerencia = (ejId, prev) => {
   const sug = sugerencia(ejId, prev);
-  if (!sug) return prev ? '' : `<div class="sugerencia nueva"><div class="sug-txt"><b>${I.progreso} Primera vez</b><small>Haz series de 12, 10, 8 y 6 con el máximo peso que puedas, al fallo o dejando 1–2 en la recámara. A partir de ahí te iré diciendo qué toca.</small></div></div>`;
+  if (!sug) return prev ? '' : `<div class="sugerencia nueva"><div class="sug-txt"><b>${I.progreso} Primera vez</b><small>Elige un peso con el que hagas entre 8 y 12 reps en todas las series, a 2 o menos del fallo. A partir de ahí te diré qué toca.</small></div></div>`;
   return `<div class="sugerencia ${sug.tipo}">
     <div class="sug-txt"><b>${I.progreso} ${esc(sug.texto)}</b><small>${esc(sug.motivo)}${sug.extra ? `<span class="sug-extra">${esc(sug.extra)}</span>` : ''}</small></div>
     <button class="btn peq primario sug-btn" type="button" data-aplicar-sug="${ejId}">Rellenar</button>
@@ -3672,7 +3679,7 @@ function camposEjercicio(x) {
         <div class="rango"><label>Reps de <input name="min" inputmode="numeric" value="${aj.min || ''}" placeholder="8"></label>
           <label>a <input name="max" inputmode="numeric" value="${aj.max || ''}" placeholder="12"></label>
           <label>subir de <input name="inc" inputmode="decimal" value="${aInputNum(aj.inc)}" placeholder="2,5"> kg</label></div>
-        <p class="nota">Si lo dejas vacío: con peso, las sugerencias siguen tu esquema 12-10-8-6 al fallo o dejando 1–2; sin peso, 12–20 reps; core y gemelos, 15–25. Con un rango aquí, te sugerirá subir de peso al llegar al máximo en todas las series.</p></fieldset>
+        <p class="nota">Si lo dejas vacío: con peso, 8–12 reps (core y gemelos, 15–25); sin peso, 12–20. Mismo peso en todas las series, a 2 o menos del fallo: sube al llegar al máximo en todas y baja si alguna no llega al mínimo.</p></fieldset>
       <p class="err" data-err hidden></p>`;
 }
 /** Conecta los campos dentro del formulario f. Al guardar llama alGuardar(ejercicio guardado). */
