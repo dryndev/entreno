@@ -746,3 +746,16 @@ a.dia span { font-size: 12px; font-weight: 600; text-transform: none; letter-spa
 .cd-fecha b { display: block; font-size: 15px; }
 .cd-cats { display: flex; align-items: center; gap: 4px; font-weight: 700; font-size: 14px; flex-wrap: wrap; }
 .cd-ej small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+
+/* Series efectivas de la semana por grupo muscular */
+.sg { list-style: none; margin: 0; padding: 12px 14px; display: grid; gap: 10px; }
+.sg-fila { display: grid; grid-template-columns: 92px 1fr auto; align-items: center; gap: 10px; }
+.sg-nom { display: flex; align-items: center; gap: 7px; font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sg-barra { display: flex; gap: 2px; height: 10px; }
+.sg-barra i { flex: 1; background: var(--line); border-radius: 2px; }
+.sg-barra i.on { background: var(--cat, var(--muted)); }
+.sg-barra i:first-child { border-radius: 4px 2px 2px 4px; }
+.sg-barra i:last-child { border-radius: 2px 4px 4px 2px; }
+.sg-num { font-size: 14px; font-weight: 700; min-width: 44px; text-align: right; display: inline-flex; align-items: center; justify-content: flex-end; gap: 3px; font-variant-numeric: tabular-nums; }
+.sg-num small { color: var(--muted); font-weight: 400; }
+.sg-num svg { width: 14px; height: 14px; color: var(--pos); }

@@ -1094,6 +1094,27 @@ function vistaPlan() {
   };
 }
 
+/* ---------- Series efectivas de la semana por grupo muscular (lunes a domingo) ----------
+ * Cuenta las series a 2 o menos del fallo; las de calentamiento (3+ en la recámara) no cuentan. */
+const OBJETIVO_SEMANA = 14;
+function bloqueSemanaGrupos(semana) {
+  const cats = categorias();
+  if (!cats.length) return '';
+  const n = {};
+  for (const e of semana) {
+    const c = ejercicio(e.ejercicioId).categoriaId;
+    n[c] = (n[c] || 0) + e.series.filter(x => (x.rir ?? 0) <= RIR_EFECTIVA).length;
+  }
+  const filas = cats.map(c => {
+    const v = n[c.id] || 0, ok = v >= OBJETIVO_SEMANA;
+    return `<li class="sg-fila" style="--cat:${colorCat(c)}">
+      <span class="sg-nom"><i class="punto"></i>${esc(c.nombre)}</span>
+      <span class="sg-barra" role="img" aria-label="${v} de ${OBJETIVO_SEMANA} series">${Array.from({ length: OBJETIVO_SEMANA }, (_, i) => `<i class="${i < v ? 'on' : ''}"></i>`).join('')}</span>
+      <span class="sg-num">${ok ? I.check : ''}${v}<small>/${OBJETIVO_SEMANA}</small></span></li>`;
+  }).join('');
+  return `<h2 class="sec">Series efectivas esta semana</h2><ul class="card sg">${filas}</ul>`;
+}
+
 function vistaInicio() {
   const h = hoyISO(), lunes = lunesDe(h);
   const semana = enRango(entrenos(), lunes, masDias(lunes, 6));
@@ -1113,6 +1134,7 @@ function vistaInicio() {
         : estadoSync === 'error' ? `<div class="aviso"><b>No se puede conectar con la hoja.</b> No pasa nada: todo se guarda en este móvil y se subirá cuando vuelva a funcionar. <a href="#/ajustes">Ver ajustes</a></div>` : ''}
       ${tarjetaHoyToca(h, dias)}
       <a class="btn ${rutinaDelDia(h) ? '' : 'primario'} grande ancho" href="#/dia/${h}">${I.mas} Apuntar el entreno de hoy</a>
+      ${bloqueSemanaGrupos(semana)}
       ${bloqueProgreso()}
       ${ultimoPeso ? `<h2 class="sec">Peso corporal <a href="#/peso">Ver progreso</a></h2>
         <a class="card fila" href="#/peso"><div class="cuerpo"><div class="tit">${fmtKg(ultimoPeso.kg)}</div><div class="sub">${mayus(haceDias(ultimoPeso.fecha))}</div></div></a>` : ''}
