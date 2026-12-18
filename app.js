@@ -1789,13 +1789,24 @@ function analizar(e) {
 }
 
 /* ---------- Series efectivas: el mismo peso en todas, entre 8 y 12 reps (o el rango del ejercicio), a 2 o menos del fallo ----------
+ * El objetivo baja con el cansancio: 12, 10, 10, 8 (de máximo a mínimo del rango).
  * Mira la última vez. Lo que podías en cada serie = reps + las que dejaste en la recámara.
  *   · Peso de trabajo = el de más series efectivas (2 o menos en la recámara). Las de menos peso y 3+ en la recámara son calentamiento.
  *   · Alguna serie no llegaba al mínimo → el peso es alto: baja.
- *   · Todas llegaban al máximo → el peso se queda corto: sube.
- *   · Si no, mismo peso y una rep más.
- * Al cambiar de peso se calcula (con el 1RM) para que la serie más floja quede en mínimo + 1. */
+ *   · Todas llegaban al máximo, o la 1.ª llegaba al máximo y las demás superaban el esquema en 2 → el peso se queda corto: sube.
+ *   · Si no, mismo peso y a por el esquema (una rep más donde ya llegabas).
+ * Al cambiar de peso se calcula (con el 1RM) para que la 1.ª serie dé el máximo y la última no baje del mínimo. */
 const RIR_EFECTIVA = 2;
+/** Reps objetivo de n series con el cansancio: 12 · 12-10 · 12-10-8 · 12-10-10-8 · 12-10-10-10-8 (con el rango del ejercicio) */
+function esquemaReps(n, R) {
+  const mid = Math.round((R.min + R.max) / 2);
+  if (n <= 1) return [R.max];
+  if (n === 2) return [R.max, mid];
+  return Array.from({ length: n }, (_, i) => {
+    const v = R.max - (R.max - R.min) * i / (n - 1);
+    return [R.max, mid, R.min].sort((a, b) => Math.abs(a - v) - Math.abs(b - v) || Math.abs(a - mid) - Math.abs(b - mid))[0];
+  });
+}
 /** El peso para hacer «objetivo» reps, partiendo de una serie (kg × reps posibles); por escalones de la tabla o del incremento */
 function pesoPara(ejId, kg, capacidad, objetivo) {
   const rm = kg * (1 + capacidad / 30), meta = rm / (1 + objetivo / 30);
@@ -1825,7 +1836,8 @@ function sugEfectivas(ejId, prev, R) {
   const trabajo = prev.series.filter(x => !calent(x));
   // Lo que podrías hacer con un peso w en cada serie
   const cap = (x, w) => Math.round(w > 0 ? 30 * (rm1(x) / w - 1) : (x.r || 0) + (x.rir ?? 0));
-  const minCap = Math.min(...trabajo.map(x => cap(x, base)));
+  const caps = trabajo.map(x => cap(x, base)), minCap = Math.min(...caps), maxCap = Math.max(...caps);
+  const esq = esquemaReps(trabajo.length, R);
   const mixto = trabajo.some(x => Math.abs((x.kg || 0) - base) > 1e-9);
   const hechas = mixto ? trabajo.map(x => `${fmtN(x.r)}×${textoKg({ kg: x.kg || 0, c: false })}`).join(', ') : `${trabajo.map(x => fmtN(x.r)).join(', ')} con ${kgTxt(base)}`;
   const flojas = trabajo.filter(x => !efectiva(x)).length;
@@ -1836,30 +1848,32 @@ function sugEfectivas(ejId, prev, R) {
     kg = enTabla(pesoPara(ejId, base, Math.max(1, minCap), R.min + 1));
     tipo = kg < base ? 'bajar' : 'mantener';
     motivo = `Hiciste ${hechas}: no llegas a ${R.min} en todas. ${tipo === 'bajar' ? 'Baja el peso.' : 'Ya estás en el más bajo.'}`;
-  } else if (minCap >= R.max) {
-    kg = enTabla(pesoPara(ejId, base, minCap, R.min + 1));
+  } else if (minCap >= R.max || caps.every((c, i) => c >= esq[i] + (i ? 2 : 0))) {
+    // El peso con el que la 1.ª serie da el máximo y la última no baja del mínimo; al menos un escalón más
+    const w = Math.min(pesoPara(ejId, base, maxCap, R.max + 1), pesoPara(ejId, base, minCap, R.min + 1));
+    kg = enTabla(Math.max(otroPeso(ejId, base, 1), w));
     tipo = kg > base ? 'subir' : 'mantener';
-    motivo = `Hiciste ${hechas}${flojas ? ' y te sobraban reps' : ''}: podías ${R.max} o más en todas. ${tipo === 'subir' ? 'Sube el peso.' : 'Ya estás en el más alto: añade una serie.'}`;
+    motivo = `Hiciste ${hechas}${flojas ? ' y te sobraban reps' : ''}: el peso se te queda corto. ${tipo === 'subir' ? 'Sube.' : 'Ya estás en el más alto: añade una serie.'}`;
   } else {
-    motivo = `Hiciste ${hechas}: estás en el rango. Mismo peso y a por una rep más.`;
+    motivo = `Hiciste ${hechas}: estás en el rango. Mismo peso y a por el esquema.`;
   }
   const dentro = r => Math.min(R.max, Math.max(R.min, r));
-  // Con pesos distintos la última vez, todas las series al mismo objetivo (el de la más floja)
-  const minNuevo = Math.min(...trabajo.map(x => cap(x, kg)));
-  const objetivo = x => {
+  // Objetivo: el esquema (12, 10, 10, 8). Con el mismo peso, además una rep más donde ya llegabas; nunca más que la serie anterior.
+  const rs = trabajo.map((x, i) => {
     if (dias > SUG_DIAS_PARON) return dentro(x.r || 0);
-    if (mixto) return dentro(kg === base ? minNuevo + 1 : minNuevo - 1);
-    const p = cap(x, kg);
-    return dentro(kg === base ? Math.max((x.r || 0) + 1, p - RIR_EFECTIVA) : p - 1);
-  };
-  const series = prev.series.map(x => (calent(x) ? { r: x.r, kg: enTabla(x.kg || 0) } : { r: objetivo(x), kg }));
-  const rs = trabajo.map(objetivo), n = rs.length;
+    if (kg !== base || mixto) return esq[i];
+    return Math.min(R.max, Math.max(esq[i], (x.r || 0) + 1, caps[i] - RIR_EFECTIVA));
+  });
+  for (let i = 1; i < rs.length; i++) rs[i] = Math.min(rs[i], rs[i - 1]);
+  const n = rs.length;
+  let j = 0;
+  const series = prev.series.map(x => (calent(x) ? { r: x.r, kg: enTabla(x.kg || 0) } : { r: rs[j++], kg }));
   const repsTxt = rs.every(r => r === rs[0]) ? `${n} × ${fmtN(rs[0])}` : `${rs.map(fmtN).join(', ')} reps`;
   const titulo = `${{ subir: 'Sube a', bajar: 'Baja a', mantener: 'Hoy:' }[tipo]} ${kgTxt(kg)} · ${repsTxt}`;
   if (mixto && dias <= SUG_DIAS_PARON) motivo += ' Todas con el mismo peso.';
   if (flojas && dias <= SUG_DIAS_PARON) motivo += ` ${flojas === 1 ? 'Una serie no fue efectiva' : `${flojas} series no fueron efectivas`} (más de 2 en la recámara).`;
   const nCal = prev.series.length - n;
-  const extra = `${R.min}–${R.max} reps, a 2 o menos del fallo.${nCal ? ` Calentamiento igual que la última vez.` : ''}`;
+  const extra = `Esquema ${esquemaReps(Math.max(n, 4), R).join('-')}: bajando con el cansancio, a 2 o menos del fallo.${nCal ? ` Calentamiento igual que la última vez.` : ''}`;
   const mejoras = [];
   if (n < 3 && dias <= SUG_DIAS_PARON && tipo !== 'bajar')
     mejoras.push({ id: 'serie', texto: `Solo ${n} ${n > 1 ? 'series' : 'serie'} efectiva${n > 1 ? 's' : ''}. Añade otra.`, boton: 'Añadir serie' });
@@ -1947,7 +1961,7 @@ function sugerencia(ejId, prev) {
 }
 const htmlSugerencia = (ejId, prev) => {
   const sug = sugerencia(ejId, prev);
-  if (!sug) return prev ? '' : `<div class="sugerencia nueva"><div class="sug-txt"><b>${I.progreso} Primera vez</b><small>Elige un peso con el que hagas entre 8 y 12 reps en todas las series, a 2 o menos del fallo. A partir de ahí te diré qué toca.</small></div></div>`;
+  if (!sug) return prev ? '' : `<div class="sugerencia nueva"><div class="sug-txt"><b>${I.progreso} Primera vez</b><small>Elige un peso para hacer 12, 10, 10 y 8 reps, a 2 o menos del fallo. A partir de ahí te diré qué toca.</small></div></div>`;
   return `<div class="sugerencia ${sug.tipo}">
     <div class="sug-txt"><b>${I.progreso} ${esc(sug.texto)}</b><small>${esc(sug.motivo)}${sug.extra ? `<span class="sug-extra">${esc(sug.extra)}</span>` : ''}</small></div>
     <button class="btn peq primario sug-btn" type="button" data-aplicar-sug="${ejId}">Rellenar</button>
@@ -3679,7 +3693,7 @@ function camposEjercicio(x) {
         <div class="rango"><label>Reps de <input name="min" inputmode="numeric" value="${aj.min || ''}" placeholder="8"></label>
           <label>a <input name="max" inputmode="numeric" value="${aj.max || ''}" placeholder="12"></label>
           <label>subir de <input name="inc" inputmode="decimal" value="${aInputNum(aj.inc)}" placeholder="2,5"> kg</label></div>
-        <p class="nota">Si lo dejas vacío: con peso, 8–12 reps (core y gemelos, 15–25); sin peso, 12–20. Mismo peso en todas las series, a 2 o menos del fallo: sube al llegar al máximo en todas y baja si alguna no llega al mínimo.</p></fieldset>
+        <p class="nota">Si lo dejas vacío: con peso, 8–12 reps (core y gemelos, 15–25); sin peso, 12–20. Mismo peso en todas las series y reps bajando con el cansancio (12-10-10-8), a 2 o menos del fallo. Sube si te sobra y baja si alguna serie no llega al mínimo.</p></fieldset>
       <p class="err" data-err hidden></p>`;
 }
 /** Conecta los campos dentro del formulario f. Al guardar llama alGuardar(ejercicio guardado). */
