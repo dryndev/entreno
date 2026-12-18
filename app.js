@@ -1097,9 +1097,9 @@ function vistaPlan() {
 /* ---------- Series efectivas de la semana por grupo muscular (lunes a domingo) ----------
  * Cuenta las series a 2 o menos del fallo; las de calentamiento (3+ en la recámara) no cuentan. */
 const OBJETIVO_SEMANA = 14;
-function bloqueSemanaGrupos(semana) {
-  const cats = categorias();
-  if (!cats.length) return '';
+/** Las filas con barras de una semana (lunes): { html, hechos: grupos que llegaron a 14, total } */
+function filasSemanaGrupos(lunes) {
+  const cats = categorias(), semana = enRango(entrenos(), lunes, masDias(lunes, 6));
   const n = {};
   for (const e of semana) {
     const c = ejercicio(e.ejercicioId).categoriaId;
@@ -1112,7 +1112,37 @@ function bloqueSemanaGrupos(semana) {
       <span class="sg-barra" role="img" aria-label="${v} de ${OBJETIVO_SEMANA} series">${Array.from({ length: OBJETIVO_SEMANA }, (_, i) => `<i class="${i < v ? 'on' : ''}"></i>`).join('')}</span>
       <span class="sg-num">${ok ? I.check : ''}${v}<small>/${OBJETIVO_SEMANA}</small></span></li>`;
   }).join('');
-  return `<h2 class="sec">Series efectivas esta semana</h2><ul class="card sg">${filas}</ul>`;
+  return { html: `<ul class="sg">${filas}</ul>`, hechos: cats.filter(c => (n[c.id] || 0) >= OBJETIVO_SEMANA).length, total: cats.length };
+}
+function bloqueSemanaGrupos() {
+  if (!categorias().length) return '';
+  return `<h2 class="sec">Series efectivas esta semana</h2><div class="card">${filasSemanaGrupos(lunesDe(hoyISO())).html}</div>`;
+}
+/* En Progreso: la misma tarjeta, con flechas para ver cómo quedaron las semanas anteriores */
+let sgLunes = null;
+function tarjetaSemanaGrupos() {
+  if (!categorias().length) return '';
+  const actual = lunesDe(hoyISO());
+  if (!sgLunes || sgLunes > actual) sgLunes = actual;
+  const F = filasSemanaGrupos(sgLunes);
+  return `<div class="card chart-card" id="sg-prog">
+    <h3>Series efectivas por semana</h3><p class="desc">${F.hechos} de ${F.total} grupos a ${OBJETIVO_SEMANA}</p>
+    <div class="periodo">
+      <button class="icon-btn" type="button" data-sg="-1" aria-label="Semana anterior">${I.izq}</button>
+      <b>${esc(sgLunes === actual ? 'Esta semana' : periodo('semana', sgLunes).titulo)}</b>
+      ${sgLunes < actual ? `<button class="icon-btn" type="button" data-sg="1" aria-label="Semana siguiente">${I.der}</button>` : '<span></span>'}
+    </div>
+    ${F.html}</div>`;
+}
+function bindSemanaGrupos() {
+  const c = $('#sg-prog');
+  if (c) c.onclick = ev => {
+    const b = ev.target.closest('[data-sg]');
+    if (!b) return;
+    sgLunes = masDias(sgLunes, 7 * +b.dataset.sg);
+    c.outerHTML = tarjetaSemanaGrupos();
+    bindSemanaGrupos();
+  };
 }
 
 function vistaInicio() {
@@ -1134,7 +1164,7 @@ function vistaInicio() {
         : estadoSync === 'error' ? `<div class="aviso"><b>No se puede conectar con la hoja.</b> No pasa nada: todo se guarda en este móvil y se subirá cuando vuelva a funcionar. <a href="#/ajustes">Ver ajustes</a></div>` : ''}
       ${tarjetaHoyToca(h, dias)}
       <a class="btn ${rutinaDelDia(h) ? '' : 'primario'} grande ancho" href="#/dia/${h}">${I.mas} Apuntar el entreno de hoy</a>
-      ${bloqueSemanaGrupos(semana)}
+      ${bloqueSemanaGrupos()}
       ${bloqueProgreso()}
       ${ultimoPeso ? `<h2 class="sec">Peso corporal <a href="#/peso">Ver progreso</a></h2>
         <a class="card fila" href="#/peso"><div class="cuerpo"><div class="tit">${fmtKg(ultimoPeso.kg)}</div><div class="sub">${mayus(haceDias(ultimoPeso.fecha))}</div></div></a>` : ''}
@@ -3001,6 +3031,7 @@ function vistaProgresoGeneral() {
   const nPR = lista.filter(e => records().prs[e.id]).length;
   return `
     ${tarjetaTodoJunto(r)}
+    ${tarjetaSemanaGrupos()}
     <div class="tiles">
       ${tile('Días entrenados', new Set(lista.map(e => e.fecha)).size)}
       ${tile('Series', lista.reduce((a, e) => a + e.series.length, 0))}
@@ -3194,7 +3225,7 @@ function vistaProgreso(tipo, id) {
     ${cabecera(titulo)}
     <main class="wrap">${selectorProgreso(actual)}${selectorRango()}${cuerpo}</main>
     ${fab()}${nav('progreso')}`;
-  return { html, bind() { bindRango(); bindSelector(); bindCombo(); } };
+  return { html, bind() { bindRango(); bindSelector(); bindCombo(); bindSemanaGrupos(); } };
 }
 
 /* ---------- Comparativa con la población española ---------- */

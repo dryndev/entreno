@@ -748,7 +748,9 @@ a.dia span { font-size: 12px; font-weight: 600; text-transform: none; letter-spa
 .cd-ej small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
 
 /* Series efectivas de la semana por grupo muscular */
-.sg { list-style: none; margin: 0; padding: 12px 14px; display: grid; gap: 10px; }
+.sg { list-style: none; margin: 0; display: grid; gap: 10px; }
+.card > .sg { padding: 12px 14px; }
+.chart-card .sg { padding: 0 4px 6px; }
 .sg-fila { display: grid; grid-template-columns: 92px 1fr auto; align-items: center; gap: 10px; }
 .sg-nom { display: flex; align-items: center; gap: 7px; font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sg-barra { display: flex; gap: 2px; height: 10px; }
